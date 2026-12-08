@@ -1,0 +1,39 @@
+basePath: /api/v1
+definitions:
+  handler.HealthResponse:
+    properties:
+      db:
+        type: string
+      status:
+        type: string
+    type: object
+host: localhost:8080
+info:
+  contact: {}
+  description: 记账系统 API
+  title: Bookkeeping API
+  version: "1.0"
+paths:
+  /health:
+    get:
+      description: 检查服务与数据库连通性
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.HealthResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handler.HealthResponse'
+      summary: 健康检查
+      tags:
+      - system
+securityDefinitions:
+  Bearer:
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"

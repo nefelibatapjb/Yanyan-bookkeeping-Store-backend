@@ -1,0 +1,14 @@
+name: Daily Recurring Scan
+on:
+  schedule:
+    - cron: '0 0 * * *'   # UTC 0点，即北京时间早上 8 点
+  workflow_dispatch:        # 允许手动点击运行测试
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Cron Endpoint
+        run: |
+          curl -X POST https://yanyan-bookkeeping-store-backend.onrender.com/internal/cron/scan-recurring \
+          -H "Authorization: Bearer LeopanCronSecret"

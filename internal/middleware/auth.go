@@ -54,3 +54,33 @@ func unauthorized(w http.ResponseWriter, msg string) {
 	w.WriteHeader(http.StatusUnauthorized)
 	json.NewEncoder(w).Encode(map[string]string{"error": msg}) //nolint:errcheck // 响应已开始写入，编码失败无法补救
 }
+
+// RequirePermission 检查用户是否拥有特定权限
+func RequirePermission(permission string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// 从 context 中取出之前 Auth 中间件存入的权限列表
+			perms, ok := r.Context().Value(PermissionsKey).([]string)
+			if !ok {
+				http.Error(w, "Forbidden: no permissions found", http.StatusForbidden)
+				return
+			}
+
+			// 检查是否有指定权限
+			hasPerm := false
+			for _, p := range perms {
+				if p == permission {
+					hasPerm = true
+					break
+				}
+			}
+
+			if !hasPerm {
+				http.Error(w, "Forbidden: insufficient permissions", http.StatusForbidden)
+				return
+			}
+
+			next.ServeHTTP(w, r)
+		})
+	}
+}

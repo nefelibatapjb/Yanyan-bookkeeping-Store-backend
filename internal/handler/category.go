@@ -84,6 +84,20 @@ func (h *CategoryHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	userID := r.Context().Value(middleware.UserIDKey).(int64)
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 
+	// 1. 检查分类是否存在
+	cat, err := h.queries.GetCategory(r.Context(), db.GetCategoryParams{ID: id, UserID: userID})
+	if err != nil {
+		respondError(w, http.StatusNotFound, "分类不存在")
+		return
+	}
+
+	// 2. 防止删除系统预设分类（余额调整）
+	if cat.Name == "余额调整" {
+		respondError(w, http.StatusConflict, "系统预设分类无法删除")
+		return
+	}
+
+	// 3. 检查是否有流水关联
 	count, err := h.queries.CountTransactionsByCategory(r.Context(), pgtype.Int8{Int64: id, Valid: true})
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, err.Error())

@@ -39,6 +39,8 @@ func Setup(r *chi.Mux, deps Deps, queries *db.Queries, jwtSecret string, enableS
 			r.Use(middleware.Auth(jwtSecret, queries))
 
 			r.Get("/me", deps.Auth.Me)
+			r.Put("/me/profile", deps.Auth.UpdateProfile)
+			r.Put("/me/password", deps.Auth.UpdatePassword)
 			RegisterLedger(r, deps.Account, deps.Category, deps.Transaction, deps.Tag)
 			RegisterStatsRoutes(r, deps.Stats)
 			RegisterPlanningRoutes(r, deps.Budget, deps.Recurring)

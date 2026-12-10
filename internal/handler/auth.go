@@ -7,6 +7,7 @@ import (
 	"github.com/nefelibatapjb/bookkeeping-backend/internal/db"
 	middleware "github.com/nefelibatapjb/bookkeeping-backend/internal/middleware"
 	"github.com/nefelibatapjb/bookkeeping-backend/internal/service"
+	"golang.org/x/crypto/bcrypt"
 )
 
 type AuthHandler struct {
@@ -112,5 +113,87 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 		"email":       user.Email,
 		"nickname":    user.Nickname,
 		"permissions": perms,
+	})
+}
+
+type UpdateProfileReq struct {
+	Nickname string `json:"nickname"`
+}
+
+type UpdatePasswordReq struct {
+	OldPassword string `json:"old_password"`
+	NewPassword string `json:"new_password"`
+}
+
+// UpdateProfile 更新当前登录用户信息
+// @Summary      更新当前用户昵称
+// @Tags         auth
+// @Produce      json
+// @Security     Bearer
+// @Success      200  {object}  map[string]string{}
+// @Router       /me/profile [put]
+func (h *AuthHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
+	userID := r.Context().Value(middleware.UserIDKey).(int64)
+	var req UpdateProfileReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		respondError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	err := h.queries.UpdateUserNickname(r.Context(), db.UpdateUserNicknameParams{
+		ID:       userID,
+		Nickname: req.Nickname,
+	})
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	respondJSON(w, http.StatusOK, map[string]string{
+		"message": "user profile updated successfully",
+	})
+}
+
+// UpdatePassword 更新当前登录用户密码
+// @Summary      更新当前用户密码
+// @Tags         auth
+// @Produce      json
+// @Security     Bearer
+// @Success      200  {object}  map[string]string{}
+// @Router       /me/password [put]
+func (h *AuthHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
+	userID := r.Context().Value(middleware.UserIDKey).(int64)
+	var req UpdatePasswordReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		respondError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	user, err := h.queries.GetUserByID(r.Context(), userID)
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	// 验证旧密码
+	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.OldPassword)); err != nil {
+		respondError(w, http.StatusUnauthorized, "旧密码错误")
+		return
+	}
+
+	// 生成新密码哈希
+	hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
+
+	err = h.queries.UpdateUserPassword(r.Context(), db.UpdateUserPasswordParams{
+		ID:           userID,
+		PasswordHash: string(hashedPassword),
+	})
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	respondJSON(w, http.StatusOK, map[string]string{
+		"message": "user password updated successfully",
 	})
 }

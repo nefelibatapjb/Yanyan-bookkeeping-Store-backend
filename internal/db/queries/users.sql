@@ -1,10 +1,10 @@
 -- name: GetUserByEmail :one
-SELECT id, email, password_hash, nickname, status, email_verified_at, created_at, updated_at
+SELECT id, email, password_hash, nickname, status, email_verified_at, created_at, updated_at, avatar
 FROM users
 WHERE email = $1;
 
 -- name: GetUserByID :one
-SELECT id, email, password_hash, nickname, status, email_verified_at, created_at, updated_at
+SELECT id, email, password_hash, nickname, status, email_verified_at, created_at, updated_at, avatar
 FROM users
 WHERE id = $1;
 
@@ -54,3 +54,6 @@ VALUES
     ($1, '现金', 'cash', 0),
     ($1, '支付宝', 'alipay', 0),
     ($1, '微信', 'wechat', 0);
+
+-- name: UpdateUserAvatar :exec
+UPDATE users SET avatar = $2, updated_at = now() WHERE id = $1;

@@ -7,6 +7,7 @@ CREATE TABLE users (
     email             TEXT UNIQUE NOT NULL,
     password_hash     TEXT NOT NULL,
     nickname          TEXT NOT NULL,
+    avatar            TEXT,
     status            SMALLINT NOT NULL DEFAULT 1,
     email_verified_at TIMESTAMPTZ,
     created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),

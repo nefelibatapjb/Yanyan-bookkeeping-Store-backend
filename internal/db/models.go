@@ -126,6 +126,7 @@ type User struct {
 	Email           string             `json:"email"`
 	PasswordHash    string             `json:"password_hash"`
 	Nickname        string             `json:"nickname"`
+	Avatar          pgtype.Text        `json:"avatar"`
 	Status          int16              `json:"status"`
 	EmailVerifiedAt pgtype.Timestamptz `json:"email_verified_at"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`

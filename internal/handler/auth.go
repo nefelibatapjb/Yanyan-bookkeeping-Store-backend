@@ -1,9 +1,12 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/nefelibatapjb/bookkeeping-backend/internal/db"
 	middleware "github.com/nefelibatapjb/bookkeeping-backend/internal/middleware"
 	"github.com/nefelibatapjb/bookkeeping-backend/internal/service"
@@ -13,10 +16,11 @@ import (
 type AuthHandler struct {
 	svc     *service.AuthService
 	queries *db.Queries
+	storage *service.StorageService
 }
 
-func NewAuthHandler(svc *service.AuthService, queries *db.Queries) *AuthHandler {
-	return &AuthHandler{svc: svc, queries: queries}
+func NewAuthHandler(svc *service.AuthService, queries *db.Queries, storage *service.StorageService) *AuthHandler {
+	return &AuthHandler{svc: svc, queries: queries, storage: storage}
 }
 
 type RegisterReq struct {
@@ -112,6 +116,7 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 		"id":          user.ID,
 		"email":       user.Email,
 		"nickname":    user.Nickname,
+		"avatar":      user.Avatar,
 		"permissions": perms,
 	})
 }
@@ -195,5 +200,72 @@ func (h *AuthHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
 
 	respondJSON(w, http.StatusOK, map[string]string{
 		"message": "user password updated successfully",
+	})
+}
+
+// UpdatePassword 更新当前登录用户头像
+// @Summary      上传用户头像
+// @Description  用户上传新的头像图片，系统会更新数据库记录并异步删除旧的头像文件。限制最大上传大小为 3MB。
+// @Tags         auth
+// @Accept       multipart/form-data
+// @Produce      json
+// @Param        avatar  formData  file     true  "头像文件 (最大 2MB)"
+// @Success      200     {object}  map[string]string  "成功返回新的头像URL"  example({"avatar_url": "https://example.com/avatar/123.jpg"})
+// @Failure      400     {object}  map[string]string  "请求错误: 文件过大、表单解析失败或未找到上传文件"
+// @Failure      500     {object}  map[string]string  "服务器内部错误: 保存头像信息失败"
+// @Router       /me/avatar [post]
+// @Security     Bearer
+func (h *AuthHandler) UploadAvatar(w http.ResponseWriter, r *http.Request) {
+	userID := r.Context().Value(middleware.UserIDKey).(int64)
+
+	// 限制请求体大小 3MB
+	r.Body = http.MaxBytesReader(w, r.Body, 3<<20)
+	if err := r.ParseMultipartForm(3 << 20); err != nil {
+		respondError(w, http.StatusBadRequest, "文件过大或表单解析失败")
+		return
+	}
+
+	file, header, err := r.FormFile("avatar")
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "未找到上传文件")
+		return
+	}
+	defer file.Close()
+
+	// 查旧头像以便删除
+	user, _ := h.queries.GetUserByID(r.Context(), userID)
+	oldAvatar := ""
+	if user.Avatar.Valid {
+		oldAvatar = user.Avatar.String
+	}
+
+	// 上传新头像
+	newURL, err := h.storage.UploadAvatar(r.Context(), file, header)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	// 更新数据库
+	err = h.queries.UpdateUserAvatar(r.Context(), db.UpdateUserAvatarParams{
+		ID:     userID,
+		Avatar: pgtype.Text{String: newURL, Valid: true},
+	})
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, "保存头像信息失败")
+		return
+	}
+
+	// 异步删除旧文件
+	if oldAvatar != "" {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_ = h.storage.DeleteFile(ctx, oldAvatar)
+		}()
+	}
+
+	respondJSON(w, http.StatusOK, map[string]string{
+		"avatar_url": newURL,
 	})
 }

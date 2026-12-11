@@ -55,13 +55,20 @@ func main() {
 
 	queries := db.New(pool)
 
+	// 初始化 StorageService (读取环境变量)
+	storageSvc, err := service.NewStorageService()
+	if err != nil {
+		slog.Error("failed to init R2 storage", "error", err)
+		os.Exit(1)
+	}
+
 	// 4. 初始化 Service
 	authSvc := service.NewAuthService(pool, queries, cfg.JWTSecret)
 	transactionSvc := service.NewTransactionService(pool, queries)
 
 	// 5. 初始化 Handler
 	healthHandler := handler.NewHealthHandler(queries)
-	authHandler := handler.NewAuthHandler(authSvc, queries)
+	authHandler := handler.NewAuthHandler(authSvc, queries, storageSvc)
 	accountHandler := handler.NewAccountHandler(queries, pool)
 	categoryHandler := handler.NewCategoryHandler(queries)
 	transactionHandler := handler.NewTransactionHandler(transactionSvc, queries)

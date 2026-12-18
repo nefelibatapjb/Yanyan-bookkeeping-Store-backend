@@ -58,7 +58,23 @@ func (s *AuthService) Register(ctx context.Context, email, password, nickname st
 		return 0, err
 	}
 
-	// 5. 分配默认角色 "user"
+	// 【新增】5. 创建默认个人账本
+	ledgerID, err := qtx.CreateDefaultLedger(ctx, nickname+"的个人账本")
+	if err != nil {
+		return 0, err
+	}
+
+	// 【新增】6. 将用户加入该账本作为 owner
+	err = qtx.AddLedgerMember(ctx, db.AddLedgerMemberParams{
+		LedgerID: ledgerID,
+		UserID:   user.ID,
+		Role:     "owner",
+	})
+	if err != nil {
+		return 0, err
+	}
+
+	// 7. 分配默认角色 "user"
 	err = qtx.AssignRoleToUser(ctx, db.AssignRoleToUserParams{
 		UserID: user.ID,
 		Code:   "user",
@@ -67,19 +83,25 @@ func (s *AuthService) Register(ctx context.Context, email, password, nickname st
 		return 0, err
 	}
 
-	// 6. 克隆默认分类（补回这一步）
-	err = qtx.CloneDefaultCategories(ctx, user.ID)
+	// 8. 克隆默认分类（补上 ledger.ID）
+	err = qtx.CloneDefaultCategories(ctx, db.CloneDefaultCategoriesParams{
+		UserID:   user.ID,
+		LedgerID: ledgerID,
+	})
 	if err != nil {
 		return 0, err
 	}
 
-	// 7. 克隆默认账户
-	err = qtx.CloneDefaultAccounts(ctx, user.ID)
+	// 9. 克隆默认账户（补上 ledger.ID）
+	err = qtx.CloneDefaultAccounts(ctx, db.CloneDefaultAccountsParams{
+		UserID:   user.ID,
+		LedgerID: ledgerID,
+	})
 	if err != nil {
 		return 0, err
 	}
 
-	// 8. 提交事务
+	// 10. 提交事务
 	if err := tx.Commit(ctx); err != nil {
 		return 0, err
 	}

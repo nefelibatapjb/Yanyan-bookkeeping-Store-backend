@@ -24,62 +24,59 @@ func (q *Queries) CountTransactionsByCategory(ctx context.Context, categoryID pg
 }
 
 const createCategory = `-- name: CreateCategory :one
-INSERT INTO categories (user_id, parent_id, name, type, sort_order)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING id, parent_id, name, type, sort_order, created_at
+INSERT INTO categories (user_id, ledger_id, parent_id, name, type, sort_order)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id, user_id, ledger_id, parent_id, name, type, sort_order, deleted_at, created_at
 `
 
 type CreateCategoryParams struct {
 	UserID    int64       `json:"user_id"`
+	LedgerID  int64       `json:"ledger_id"`
 	ParentID  pgtype.Int8 `json:"parent_id"`
 	Name      string      `json:"name"`
 	Type      string      `json:"type"`
 	SortOrder int32       `json:"sort_order"`
 }
 
-type CreateCategoryRow struct {
-	ID        int64              `json:"id"`
-	ParentID  pgtype.Int8        `json:"parent_id"`
-	Name      string             `json:"name"`
-	Type      string             `json:"type"`
-	SortOrder int32              `json:"sort_order"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-}
-
-func (q *Queries) CreateCategory(ctx context.Context, arg CreateCategoryParams) (CreateCategoryRow, error) {
+func (q *Queries) CreateCategory(ctx context.Context, arg CreateCategoryParams) (Category, error) {
 	row := q.db.QueryRow(ctx, createCategory,
 		arg.UserID,
+		arg.LedgerID,
 		arg.ParentID,
 		arg.Name,
 		arg.Type,
 		arg.SortOrder,
 	)
-	var i CreateCategoryRow
+	var i Category
 	err := row.Scan(
 		&i.ID,
+		&i.UserID,
+		&i.LedgerID,
 		&i.ParentID,
 		&i.Name,
 		&i.Type,
 		&i.SortOrder,
+		&i.DeletedAt,
 		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const getCategory = `-- name: GetCategory :one
-SELECT id, user_id, parent_id, name, type, sort_order, created_at
+SELECT id, user_id, ledger_id, parent_id, name, type, sort_order, created_at
 FROM categories
-WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
+WHERE id = $1 AND ledger_id = $2 AND deleted_at IS NULL
 `
 
 type GetCategoryParams struct {
-	ID     int64 `json:"id"`
-	UserID int64 `json:"user_id"`
+	ID       int64 `json:"id"`
+	LedgerID int64 `json:"ledger_id"`
 }
 
 type GetCategoryRow struct {
 	ID        int64              `json:"id"`
 	UserID    int64              `json:"user_id"`
+	LedgerID  int64              `json:"ledger_id"`
 	ParentID  pgtype.Int8        `json:"parent_id"`
 	Name      string             `json:"name"`
 	Type      string             `json:"type"`
@@ -88,11 +85,12 @@ type GetCategoryRow struct {
 }
 
 func (q *Queries) GetCategory(ctx context.Context, arg GetCategoryParams) (GetCategoryRow, error) {
-	row := q.db.QueryRow(ctx, getCategory, arg.ID, arg.UserID)
+	row := q.db.QueryRow(ctx, getCategory, arg.ID, arg.LedgerID)
 	var i GetCategoryRow
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
+		&i.LedgerID,
 		&i.ParentID,
 		&i.Name,
 		&i.Type,
@@ -104,33 +102,34 @@ func (q *Queries) GetCategory(ctx context.Context, arg GetCategoryParams) (GetCa
 
 const getCategoryByNameAndType = `-- name: GetCategoryByNameAndType :one
 SELECT id FROM categories
-WHERE user_id = $1 AND name = $2 AND type = $3 AND deleted_at IS NULL
+WHERE ledger_id = $1 AND name = $2 AND type = $3 AND deleted_at IS NULL
 LIMIT 1
 `
 
 type GetCategoryByNameAndTypeParams struct {
-	UserID int64  `json:"user_id"`
-	Name   string `json:"name"`
-	Type   string `json:"type"`
+	LedgerID int64  `json:"ledger_id"`
+	Name     string `json:"name"`
+	Type     string `json:"type"`
 }
 
 func (q *Queries) GetCategoryByNameAndType(ctx context.Context, arg GetCategoryByNameAndTypeParams) (int64, error) {
-	row := q.db.QueryRow(ctx, getCategoryByNameAndType, arg.UserID, arg.Name, arg.Type)
+	row := q.db.QueryRow(ctx, getCategoryByNameAndType, arg.LedgerID, arg.Name, arg.Type)
 	var id int64
 	err := row.Scan(&id)
 	return id, err
 }
 
 const listCategories = `-- name: ListCategories :many
-SELECT id, user_id, parent_id, name, type, sort_order, created_at
+SELECT id, user_id, ledger_id, parent_id, name, type, sort_order, created_at
 FROM categories
-WHERE user_id = $1 AND deleted_at IS NULL
+WHERE ledger_id = $1 AND deleted_at IS NULL
 ORDER BY type, sort_order ASC, name ASC
 `
 
 type ListCategoriesRow struct {
 	ID        int64              `json:"id"`
 	UserID    int64              `json:"user_id"`
+	LedgerID  int64              `json:"ledger_id"`
 	ParentID  pgtype.Int8        `json:"parent_id"`
 	Name      string             `json:"name"`
 	Type      string             `json:"type"`
@@ -138,8 +137,8 @@ type ListCategoriesRow struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
-func (q *Queries) ListCategories(ctx context.Context, userID int64) ([]ListCategoriesRow, error) {
-	rows, err := q.db.Query(ctx, listCategories, userID)
+func (q *Queries) ListCategories(ctx context.Context, ledgerID int64) ([]ListCategoriesRow, error) {
+	rows, err := q.db.Query(ctx, listCategories, ledgerID)
 	if err != nil {
 		return nil, err
 	}
@@ -150,6 +149,7 @@ func (q *Queries) ListCategories(ctx context.Context, userID int64) ([]ListCateg
 		if err := rows.Scan(
 			&i.ID,
 			&i.UserID,
+			&i.LedgerID,
 			&i.ParentID,
 			&i.Name,
 			&i.Type,
@@ -167,20 +167,21 @@ func (q *Queries) ListCategories(ctx context.Context, userID int64) ([]ListCateg
 }
 
 const listCategoriesByType = `-- name: ListCategoriesByType :many
-SELECT id, user_id, parent_id, name, type, sort_order, created_at
+SELECT id, user_id, ledger_id, parent_id, name, type, sort_order, created_at
 FROM categories
-WHERE user_id = $1 AND type = $2 AND deleted_at IS NULL
+WHERE ledger_id = $1 AND type = $2 AND deleted_at IS NULL
 ORDER BY sort_order ASC, name ASC
 `
 
 type ListCategoriesByTypeParams struct {
-	UserID int64  `json:"user_id"`
-	Type   string `json:"type"`
+	LedgerID int64  `json:"ledger_id"`
+	Type     string `json:"type"`
 }
 
 type ListCategoriesByTypeRow struct {
 	ID        int64              `json:"id"`
 	UserID    int64              `json:"user_id"`
+	LedgerID  int64              `json:"ledger_id"`
 	ParentID  pgtype.Int8        `json:"parent_id"`
 	Name      string             `json:"name"`
 	Type      string             `json:"type"`
@@ -189,7 +190,7 @@ type ListCategoriesByTypeRow struct {
 }
 
 func (q *Queries) ListCategoriesByType(ctx context.Context, arg ListCategoriesByTypeParams) ([]ListCategoriesByTypeRow, error) {
-	rows, err := q.db.Query(ctx, listCategoriesByType, arg.UserID, arg.Type)
+	rows, err := q.db.Query(ctx, listCategoriesByType, arg.LedgerID, arg.Type)
 	if err != nil {
 		return nil, err
 	}
@@ -200,6 +201,7 @@ func (q *Queries) ListCategoriesByType(ctx context.Context, arg ListCategoriesBy
 		if err := rows.Scan(
 			&i.ID,
 			&i.UserID,
+			&i.LedgerID,
 			&i.ParentID,
 			&i.Name,
 			&i.Type,
@@ -218,28 +220,28 @@ func (q *Queries) ListCategoriesByType(ctx context.Context, arg ListCategoriesBy
 
 const softDeleteCategory = `-- name: SoftDeleteCategory :exec
 UPDATE categories SET deleted_at = now()
-WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
+WHERE id = $1 AND ledger_id = $2 AND deleted_at IS NULL
 `
 
 type SoftDeleteCategoryParams struct {
-	ID     int64 `json:"id"`
-	UserID int64 `json:"user_id"`
+	ID       int64 `json:"id"`
+	LedgerID int64 `json:"ledger_id"`
 }
 
 func (q *Queries) SoftDeleteCategory(ctx context.Context, arg SoftDeleteCategoryParams) error {
-	_, err := q.db.Exec(ctx, softDeleteCategory, arg.ID, arg.UserID)
+	_, err := q.db.Exec(ctx, softDeleteCategory, arg.ID, arg.LedgerID)
 	return err
 }
 
 const updateCategory = `-- name: UpdateCategory :exec
 UPDATE categories
 SET parent_id = $3, name = $4, type = $5, sort_order = $6
-WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
+WHERE id = $1 AND ledger_id = $2 AND deleted_at IS NULL
 `
 
 type UpdateCategoryParams struct {
 	ID        int64       `json:"id"`
-	UserID    int64       `json:"user_id"`
+	LedgerID  int64       `json:"ledger_id"`
 	ParentID  pgtype.Int8 `json:"parent_id"`
 	Name      string      `json:"name"`
 	Type      string      `json:"type"`
@@ -249,7 +251,7 @@ type UpdateCategoryParams struct {
 func (q *Queries) UpdateCategory(ctx context.Context, arg UpdateCategoryParams) error {
 	_, err := q.db.Exec(ctx, updateCategory,
 		arg.ID,
-		arg.UserID,
+		arg.LedgerID,
 		arg.ParentID,
 		arg.Name,
 		arg.Type,

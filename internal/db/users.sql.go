@@ -11,6 +11,21 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const addLedgerMember = `-- name: AddLedgerMember :exec
+INSERT INTO ledger_members (ledger_id, user_id, role) VALUES ($1, $2, $3)
+`
+
+type AddLedgerMemberParams struct {
+	LedgerID int64  `json:"ledger_id"`
+	UserID   int64  `json:"user_id"`
+	Role     string `json:"role"`
+}
+
+func (q *Queries) AddLedgerMember(ctx context.Context, arg AddLedgerMemberParams) error {
+	_, err := q.db.Exec(ctx, addLedgerMember, arg.LedgerID, arg.UserID, arg.Role)
+	return err
+}
+
 const assignRoleToUser = `-- name: AssignRoleToUser :exec
 INSERT INTO user_roles (user_id, role_id)
 SELECT $1, id FROM roles WHERE code = $2
@@ -27,39 +42,58 @@ func (q *Queries) AssignRoleToUser(ctx context.Context, arg AssignRoleToUserPara
 }
 
 const cloneDefaultAccounts = `-- name: CloneDefaultAccounts :exec
-
-INSERT INTO accounts (user_id, name, type, balance)
+INSERT INTO accounts (user_id, ledger_id, name, type, balance)
 VALUES 
-    ($1, '现金', 'cash', 0),
-    ($1, '支付宝', 'alipay', 0),
-    ($1, '微信', 'wechat', 0)
+    ($1, $2, '现金', 'cash', 0),
+    ($1, $2, '支付宝', 'alipay', 0),
+    ($1, $2, '微信', 'wechat', 0)
 `
 
-// 新增：收入型余额调整，排最后
-func (q *Queries) CloneDefaultAccounts(ctx context.Context, userID int64) error {
-	_, err := q.db.Exec(ctx, cloneDefaultAccounts, userID)
+type CloneDefaultAccountsParams struct {
+	UserID   int64 `json:"user_id"`
+	LedgerID int64 `json:"ledger_id"`
+}
+
+func (q *Queries) CloneDefaultAccounts(ctx context.Context, arg CloneDefaultAccountsParams) error {
+	_, err := q.db.Exec(ctx, cloneDefaultAccounts, arg.UserID, arg.LedgerID)
 	return err
 }
 
 const cloneDefaultCategories = `-- name: CloneDefaultCategories :exec
-INSERT INTO categories (user_id, name, type, sort_order)
+INSERT INTO categories (user_id, ledger_id, name, type, sort_order)
 VALUES 
-    ($1, '餐饮', 'expense', 10),
-    ($1, '交通', 'expense', 20),
-    ($1, '购物', 'expense', 30),
-    ($1, '居住', 'expense', 40),
-    ($1, '娱乐', 'expense', 50),
-    ($1, '医疗', 'expense', 60),
-    ($1, '工资', 'income', 10),
-    ($1, '理财', 'income', 20),
-    ($1, '其他收入', 'income', 30),
-    ($1, '余额调整', 'expense', 999), -- 新增：余额调整，排最后
-    ($1, '余额调整', 'income', 999)
+    ($1, $2, '餐饮', 'expense', 10),
+    ($1, $2, '交通', 'expense', 20),
+    ($1, $2, '购物', 'expense', 30),
+    ($1, $2, '居住', 'expense', 40),
+    ($1, $2, '娱乐', 'expense', 50),
+    ($1, $2, '医疗', 'expense', 60),
+    ($1, $2, '工资', 'income', 10),
+    ($1, $2, '理财', 'income', 20),
+    ($1, $2, '其他收入', 'income', 30),
+    ($1, $2, '余额调整', 'expense', 999),
+    ($1, $2, '余额调整', 'income', 999)
 `
 
-func (q *Queries) CloneDefaultCategories(ctx context.Context, userID int64) error {
-	_, err := q.db.Exec(ctx, cloneDefaultCategories, userID)
+type CloneDefaultCategoriesParams struct {
+	UserID   int64 `json:"user_id"`
+	LedgerID int64 `json:"ledger_id"`
+}
+
+func (q *Queries) CloneDefaultCategories(ctx context.Context, arg CloneDefaultCategoriesParams) error {
+	_, err := q.db.Exec(ctx, cloneDefaultCategories, arg.UserID, arg.LedgerID)
 	return err
+}
+
+const createDefaultLedger = `-- name: CreateDefaultLedger :one
+INSERT INTO ledgers (name, type) VALUES ($1, 'personal') RETURNING id
+`
+
+func (q *Queries) CreateDefaultLedger(ctx context.Context, name string) (int64, error) {
+	row := q.db.QueryRow(ctx, createDefaultLedger, name)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const createUser = `-- name: CreateUser :one

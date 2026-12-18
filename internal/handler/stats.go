@@ -28,7 +28,7 @@ func NewStatsHandler(q *db.Queries) *StatsHandler {
 // @Success      200  {object}  map[string]interface{}
 // @Router       /stats/monthly [get]
 func (h *StatsHandler) GetMonthlyStats(w http.ResponseWriter, r *http.Request) {
-	userID := r.Context().Value(middleware.UserIDKey).(int64)
+	ledgerID := r.Context().Value(middleware.LedgerIDKey).(int64)
 
 	now := time.Now()
 	year := now.Year()
@@ -51,7 +51,7 @@ func (h *StatsHandler) GetMonthlyStats(w http.ResponseWriter, r *http.Request) {
 	lastDay := firstDay.AddDate(0, 1, -1)
 
 	params := db.GetMonthlyStatsParams{
-		UserID:    userID,
+		LedgerID:  ledgerID,
 		FromDate:  pgtype.Date{Time: firstDay, Valid: true},
 		ToDate:    pgtype.Date{Time: lastDay, Valid: true},
 		AccountID: accountID,
@@ -66,7 +66,7 @@ func (h *StatsHandler) GetMonthlyStats(w http.ResponseWriter, r *http.Request) {
 
 	// 2. 获取分类占比
 	catParams := db.GetCategoryExpenseStatsParams{
-		UserID:    userID,
+		LedgerID:  ledgerID,
 		FromDate:  params.FromDate,
 		ToDate:    params.ToDate,
 		AccountID: accountID,
@@ -95,7 +95,7 @@ func (h *StatsHandler) GetMonthlyStats(w http.ResponseWriter, r *http.Request) {
 // @Success      200  {array}   interface{}
 // @Router       /stats/trend [get]
 func (h *StatsHandler) GetTrendStats(w http.ResponseWriter, r *http.Request) {
-	userID := r.Context().Value(middleware.UserIDKey).(int64)
+	ledgerID := r.Context().Value(middleware.LedgerIDKey).(int64)
 
 	months := 6
 	if m := r.URL.Query().Get("months"); m != "" {
@@ -115,7 +115,7 @@ func (h *StatsHandler) GetTrendStats(w http.ResponseWriter, r *http.Request) {
 	fromTime := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.Local).AddDate(0, -months+1, 0)
 
 	trends, err := h.queries.GetAccountTrendStats(r.Context(), db.GetAccountTrendStatsParams{
-		UserID:    userID,
+		LedgerID:  ledgerID,
 		FromDate:  pgtype.Date{Time: fromTime, Valid: true},
 		AccountID: accountID,
 	})

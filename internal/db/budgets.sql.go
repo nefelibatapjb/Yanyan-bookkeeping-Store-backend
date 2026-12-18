@@ -13,7 +13,7 @@ import (
 
 const checkOverlappingBudget = `-- name: CheckOverlappingBudget :one
 SELECT id FROM budgets
-WHERE user_id = $1 
+WHERE ledger_id = $1 
   AND category_id = $2
   AND start_date <= $3
   AND (end_date IS NULL OR end_date >= $4)
@@ -21,7 +21,7 @@ LIMIT 1
 `
 
 type CheckOverlappingBudgetParams struct {
-	UserID     int64       `json:"user_id"`
+	LedgerID   int64       `json:"ledger_id"`
 	CategoryID pgtype.Int8 `json:"category_id"`
 	EndDate    pgtype.Date `json:"end_date"`
 	StartDate  pgtype.Date `json:"start_date"`
@@ -29,7 +29,7 @@ type CheckOverlappingBudgetParams struct {
 
 func (q *Queries) CheckOverlappingBudget(ctx context.Context, arg CheckOverlappingBudgetParams) (int64, error) {
 	row := q.db.QueryRow(ctx, checkOverlappingBudget,
-		arg.UserID,
+		arg.LedgerID,
 		arg.CategoryID,
 		arg.EndDate,
 		arg.StartDate,
@@ -40,13 +40,14 @@ func (q *Queries) CheckOverlappingBudget(ctx context.Context, arg CheckOverlappi
 }
 
 const createBudget = `-- name: CreateBudget :one
-INSERT INTO budgets (user_id, category_id, amount, period, start_date, end_date)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, user_id, category_id, amount, period, start_date, end_date, created_at, updated_at
+INSERT INTO budgets (user_id, ledger_id, category_id, amount, period, start_date, end_date)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, user_id, ledger_id, category_id, amount, period, start_date, end_date, created_at, updated_at
 `
 
 type CreateBudgetParams struct {
 	UserID     int64       `json:"user_id"`
+	LedgerID   int64       `json:"ledger_id"`
 	CategoryID pgtype.Int8 `json:"category_id"`
 	Amount     int64       `json:"amount"`
 	Period     string      `json:"period"`
@@ -57,6 +58,7 @@ type CreateBudgetParams struct {
 func (q *Queries) CreateBudget(ctx context.Context, arg CreateBudgetParams) (Budget, error) {
 	row := q.db.QueryRow(ctx, createBudget,
 		arg.UserID,
+		arg.LedgerID,
 		arg.CategoryID,
 		arg.Amount,
 		arg.Period,
@@ -67,6 +69,7 @@ func (q *Queries) CreateBudget(ctx context.Context, arg CreateBudgetParams) (Bud
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
+		&i.LedgerID,
 		&i.CategoryID,
 		&i.Amount,
 		&i.Period,
@@ -79,16 +82,16 @@ func (q *Queries) CreateBudget(ctx context.Context, arg CreateBudgetParams) (Bud
 }
 
 const deleteBudget = `-- name: DeleteBudget :exec
-DELETE FROM budgets WHERE id = $1 AND user_id = $2
+DELETE FROM budgets WHERE id = $1 AND ledger_id = $2
 `
 
 type DeleteBudgetParams struct {
-	ID     int64 `json:"id"`
-	UserID int64 `json:"user_id"`
+	ID       int64 `json:"id"`
+	LedgerID int64 `json:"ledger_id"`
 }
 
 func (q *Queries) DeleteBudget(ctx context.Context, arg DeleteBudgetParams) error {
-	_, err := q.db.Exec(ctx, deleteBudget, arg.ID, arg.UserID)
+	_, err := q.db.Exec(ctx, deleteBudget, arg.ID, arg.LedgerID)
 	return err
 }
 
@@ -104,26 +107,25 @@ SELECT
     COALESCE((
         SELECT SUM(t.amount + t.fee_amount)
         FROM transactions t
-        WHERE t.user_id = b.user_id
+        WHERE t.ledger_id = b.ledger_id -- 替换点 1
           AND t.category_id = b.category_id
           AND t.type = 'expense'
           AND t.deleted_at IS NULL
           -- 关键：让流水的时间落在该条预算自身的周期内
           AND t.transacted_at >= b.start_date
           AND t.transacted_at <= COALESCE(b.end_date, '9999-12-31'::date)
-          AND t.category_id NOT IN (SELECT id FROM categories WHERE name = '余额调整' AND user_id = t.user_id)
+          AND t.category_id NOT IN (SELECT id FROM categories WHERE name = '余额调整' AND ledger_id = t.ledger_id) -- 替换点 2
     ), 0)::BIGINT AS spent_amount
 FROM budgets b
 LEFT JOIN categories c ON b.category_id = c.id
-WHERE b.user_id = $1
-  -- 只展示与前端查询范围有交集的预算（比如查本月，就只展示本月生效的）
+WHERE b.ledger_id = $1 -- 替换点 3
   AND b.start_date <= $2
   AND (b.end_date IS NULL OR b.end_date >= $3)
 ORDER BY b.created_at DESC
 `
 
 type ListBudgetsWithSpentParams struct {
-	UserID    int64       `json:"user_id"`
+	LedgerID  int64       `json:"ledger_id"`
 	EndDate   pgtype.Date `json:"end_date"`
 	StartDate pgtype.Date `json:"start_date"`
 }
@@ -140,7 +142,7 @@ type ListBudgetsWithSpentRow struct {
 }
 
 func (q *Queries) ListBudgetsWithSpent(ctx context.Context, arg ListBudgetsWithSpentParams) ([]ListBudgetsWithSpentRow, error) {
-	rows, err := q.db.Query(ctx, listBudgetsWithSpent, arg.UserID, arg.EndDate, arg.StartDate)
+	rows, err := q.db.Query(ctx, listBudgetsWithSpent, arg.LedgerID, arg.EndDate, arg.StartDate)
 	if err != nil {
 		return nil, err
 	}
@@ -171,12 +173,12 @@ func (q *Queries) ListBudgetsWithSpent(ctx context.Context, arg ListBudgetsWithS
 const updateBudget = `-- name: UpdateBudget :exec
 UPDATE budgets
 SET category_id = $3, amount = $4, period = $5, start_date = $6, end_date = $7, updated_at = now()
-WHERE id = $1 AND user_id = $2
+WHERE id = $1 AND ledger_id = $2
 `
 
 type UpdateBudgetParams struct {
 	ID         int64       `json:"id"`
-	UserID     int64       `json:"user_id"`
+	LedgerID   int64       `json:"ledger_id"`
 	CategoryID pgtype.Int8 `json:"category_id"`
 	Amount     int64       `json:"amount"`
 	Period     string      `json:"period"`
@@ -187,7 +189,7 @@ type UpdateBudgetParams struct {
 func (q *Queries) UpdateBudget(ctx context.Context, arg UpdateBudgetParams) error {
 	_, err := q.db.Exec(ctx, updateBudget,
 		arg.ID,
-		arg.UserID,
+		arg.LedgerID,
 		arg.CategoryID,
 		arg.Amount,
 		arg.Period,

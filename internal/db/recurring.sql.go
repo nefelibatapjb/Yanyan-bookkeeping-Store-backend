@@ -12,13 +12,14 @@ import (
 )
 
 const createPendingTransaction = `-- name: CreatePendingTransaction :one
-INSERT INTO pending_transactions (user_id, rule_id, amount, note, expected_date)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO pending_transactions (user_id, ledger_id, rule_id, amount, note, expected_date)
+VALUES ($1, $2, $3, $4, $5, $6)
 RETURNING id, rule_id, amount, expected_date, status, created_at
 `
 
 type CreatePendingTransactionParams struct {
 	UserID       int64       `json:"user_id"`
+	LedgerID     int64       `json:"ledger_id"`
 	RuleID       int64       `json:"rule_id"`
 	Amount       int64       `json:"amount"`
 	Note         pgtype.Text `json:"note"`
@@ -37,6 +38,7 @@ type CreatePendingTransactionRow struct {
 func (q *Queries) CreatePendingTransaction(ctx context.Context, arg CreatePendingTransactionParams) (CreatePendingTransactionRow, error) {
 	row := q.db.QueryRow(ctx, createPendingTransaction,
 		arg.UserID,
+		arg.LedgerID,
 		arg.RuleID,
 		arg.Amount,
 		arg.Note,
@@ -55,13 +57,14 @@ func (q *Queries) CreatePendingTransaction(ctx context.Context, arg CreatePendin
 }
 
 const createRecurringRule = `-- name: CreateRecurringRule :one
-INSERT INTO recurring_rules (user_id, account_id, category_id, amount, note, frequency, next_trigger_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO recurring_rules (user_id, ledger_id, account_id, category_id, amount, note, frequency, next_trigger_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING id, amount, frequency, next_trigger_at, created_at
 `
 
 type CreateRecurringRuleParams struct {
 	UserID        int64       `json:"user_id"`
+	LedgerID      int64       `json:"ledger_id"`
 	AccountID     int64       `json:"account_id"`
 	CategoryID    int64       `json:"category_id"`
 	Amount        int64       `json:"amount"`
@@ -81,6 +84,7 @@ type CreateRecurringRuleRow struct {
 func (q *Queries) CreateRecurringRule(ctx context.Context, arg CreateRecurringRuleParams) (CreateRecurringRuleRow, error) {
 	row := q.db.QueryRow(ctx, createRecurringRule,
 		arg.UserID,
+		arg.LedgerID,
 		arg.AccountID,
 		arg.CategoryID,
 		arg.Amount,
@@ -109,21 +113,21 @@ func (q *Queries) DeletePendingByRuleID(ctx context.Context, ruleID int64) error
 }
 
 const deleteRecurringRule = `-- name: DeleteRecurringRule :exec
-DELETE FROM recurring_rules WHERE id = $1 AND user_id = $2
+DELETE FROM recurring_rules WHERE id = $1 AND ledger_id = $2
 `
 
 type DeleteRecurringRuleParams struct {
-	ID     int64 `json:"id"`
-	UserID int64 `json:"user_id"`
+	ID       int64 `json:"id"`
+	LedgerID int64 `json:"ledger_id"`
 }
 
 func (q *Queries) DeleteRecurringRule(ctx context.Context, arg DeleteRecurringRuleParams) error {
-	_, err := q.db.Exec(ctx, deleteRecurringRule, arg.ID, arg.UserID)
+	_, err := q.db.Exec(ctx, deleteRecurringRule, arg.ID, arg.LedgerID)
 	return err
 }
 
 const listDueRecurringRules = `-- name: ListDueRecurringRules :many
-SELECT id, user_id, account_id, category_id, amount, note, frequency, next_trigger_at
+SELECT id, user_id, ledger_id, account_id, category_id, amount, note, frequency, next_trigger_at
 FROM recurring_rules
 WHERE active = true AND next_trigger_at <= $1
 ORDER BY next_trigger_at ASC
@@ -132,6 +136,7 @@ ORDER BY next_trigger_at ASC
 type ListDueRecurringRulesRow struct {
 	ID            int64       `json:"id"`
 	UserID        int64       `json:"user_id"`
+	LedgerID      int64       `json:"ledger_id"`
 	AccountID     int64       `json:"account_id"`
 	CategoryID    int64       `json:"category_id"`
 	Amount        int64       `json:"amount"`
@@ -152,6 +157,7 @@ func (q *Queries) ListDueRecurringRules(ctx context.Context, nextTriggerAt pgtyp
 		if err := rows.Scan(
 			&i.ID,
 			&i.UserID,
+			&i.LedgerID,
 			&i.AccountID,
 			&i.CategoryID,
 			&i.Amount,
@@ -176,7 +182,7 @@ FROM pending_transactions pt
 JOIN recurring_rules rr ON rr.id = pt.rule_id
 JOIN categories c ON c.id = rr.category_id
 JOIN accounts a ON a.id = rr.account_id
-WHERE pt.user_id = $1 AND pt.status = 'pending'
+WHERE pt.ledger_id = $1 AND pt.status = 'pending'
 ORDER BY pt.expected_date ASC
 `
 
@@ -194,8 +200,8 @@ type ListPendingTransactionsRow struct {
 	AccountName  string      `json:"account_name"`
 }
 
-func (q *Queries) ListPendingTransactions(ctx context.Context, userID int64) ([]ListPendingTransactionsRow, error) {
-	rows, err := q.db.Query(ctx, listPendingTransactions, userID)
+func (q *Queries) ListPendingTransactions(ctx context.Context, ledgerID int64) ([]ListPendingTransactionsRow, error) {
+	rows, err := q.db.Query(ctx, listPendingTransactions, ledgerID)
 	if err != nil {
 		return nil, err
 	}
@@ -227,15 +233,15 @@ func (q *Queries) ListPendingTransactions(ctx context.Context, userID int64) ([]
 }
 
 const listRecurringRules = `-- name: ListRecurringRules :many
-SELECT id, user_id, account_id, category_id, amount, note, frequency,
+SELECT id, user_id, ledger_id, account_id, category_id, amount, note, frequency,
        next_trigger_at, active, created_at, updated_at
 FROM recurring_rules
-WHERE user_id = $1
+WHERE ledger_id = $1
 ORDER BY next_trigger_at ASC
 `
 
-func (q *Queries) ListRecurringRules(ctx context.Context, userID int64) ([]RecurringRule, error) {
-	rows, err := q.db.Query(ctx, listRecurringRules, userID)
+func (q *Queries) ListRecurringRules(ctx context.Context, ledgerID int64) ([]RecurringRule, error) {
+	rows, err := q.db.Query(ctx, listRecurringRules, ledgerID)
 	if err != nil {
 		return nil, err
 	}
@@ -246,6 +252,7 @@ func (q *Queries) ListRecurringRules(ctx context.Context, userID int64) ([]Recur
 		if err := rows.Scan(
 			&i.ID,
 			&i.UserID,
+			&i.LedgerID,
 			&i.AccountID,
 			&i.CategoryID,
 			&i.Amount,
@@ -268,17 +275,17 @@ func (q *Queries) ListRecurringRules(ctx context.Context, userID int64) ([]Recur
 
 const updatePendingStatus = `-- name: UpdatePendingStatus :exec
 UPDATE pending_transactions SET status = $3, updated_at = now()
-WHERE id = $1 AND user_id = $2 AND status = 'pending'
+WHERE id = $1 AND ledger_id = $2 AND status = 'pending'
 `
 
 type UpdatePendingStatusParams struct {
-	ID     int64  `json:"id"`
-	UserID int64  `json:"user_id"`
-	Status string `json:"status"`
+	ID       int64  `json:"id"`
+	LedgerID int64  `json:"ledger_id"`
+	Status   string `json:"status"`
 }
 
 func (q *Queries) UpdatePendingStatus(ctx context.Context, arg UpdatePendingStatusParams) error {
-	_, err := q.db.Exec(ctx, updatePendingStatus, arg.ID, arg.UserID, arg.Status)
+	_, err := q.db.Exec(ctx, updatePendingStatus, arg.ID, arg.LedgerID, arg.Status)
 	return err
 }
 
@@ -301,12 +308,12 @@ const updateRecurringRule = `-- name: UpdateRecurringRule :exec
 UPDATE recurring_rules
 SET account_id = $3, category_id = $4, amount = $5, note = $6,
     frequency = $7, next_trigger_at = $8, active = $9, updated_at = now()
-WHERE id = $1 AND user_id = $2
+WHERE id = $1 AND ledger_id = $2
 `
 
 type UpdateRecurringRuleParams struct {
 	ID            int64       `json:"id"`
-	UserID        int64       `json:"user_id"`
+	LedgerID      int64       `json:"ledger_id"`
 	AccountID     int64       `json:"account_id"`
 	CategoryID    int64       `json:"category_id"`
 	Amount        int64       `json:"amount"`
@@ -319,7 +326,7 @@ type UpdateRecurringRuleParams struct {
 func (q *Queries) UpdateRecurringRule(ctx context.Context, arg UpdateRecurringRuleParams) error {
 	_, err := q.db.Exec(ctx, updateRecurringRule,
 		arg.ID,
-		arg.UserID,
+		arg.LedgerID,
 		arg.AccountID,
 		arg.CategoryID,
 		arg.Amount,

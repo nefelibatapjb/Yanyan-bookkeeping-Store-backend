@@ -29,6 +29,7 @@ func NewTransactionHandler(svc *service.TransactionService, q *db.Queries) *Tran
 
 func (h *TransactionHandler) Create(w http.ResponseWriter, r *http.Request) {
 	userID := r.Context().Value(middleware.UserIDKey).(int64)
+	ledgerID := r.Context().Value(middleware.LedgerIDKey).(int64)
 	var req service.CreateTransactionReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		respondError(w, http.StatusBadRequest, "invalid request body")
@@ -40,7 +41,7 @@ func (h *TransactionHandler) Create(w http.ResponseWriter, r *http.Request) {
 		req.TransactedAt = time.Now()
 	}
 
-	t, err := h.svc.Create(r.Context(), userID, req)
+	t, err := h.svc.Create(r.Context(), userID, ledgerID, req)
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -49,7 +50,7 @@ func (h *TransactionHandler) Create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *TransactionHandler) List(w http.ResponseWriter, r *http.Request) {
-	userID := r.Context().Value(middleware.UserIDKey).(int64)
+	ledgerID := r.Context().Value(middleware.LedgerIDKey).(int64)
 
 	// 解析时间、分页参数
 	now := time.Now()
@@ -94,7 +95,7 @@ func (h *TransactionHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 
 	params := db.ListTransactionsParams{
-		UserID:     userID,
+		LedgerID:   ledgerID,
 		FromDate:   pgtype.Date{Time: fromTime, Valid: true},
 		ToDate:     pgtype.Date{Time: toTime, Valid: true},
 		PageSize:   int32(pageSize),
@@ -110,7 +111,7 @@ func (h *TransactionHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 
 	total, err := h.queries.CountTransactions(r.Context(), db.CountTransactionsParams{
-		UserID:    userID,
+		LedgerID:  ledgerID,
 		FromDate:  params.FromDate,
 		ToDate:    params.ToDate,
 		AccountID: accountID,
@@ -143,13 +144,14 @@ func (h *TransactionHandler) List(w http.ResponseWriter, r *http.Request) {
 
 func (h *TransactionHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	userID := r.Context().Value(middleware.UserIDKey).(int64)
+	ledgerID := r.Context().Value(middleware.LedgerIDKey).(int64)
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	if err != nil {
 		respondError(w, http.StatusBadRequest, "invalid transaction id")
 		return
 	}
 
-	err = h.svc.Delete(r.Context(), userID, id)
+	err = h.svc.Delete(r.Context(), userID, ledgerID, id)
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -159,7 +161,7 @@ func (h *TransactionHandler) Delete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *TransactionHandler) Export(w http.ResponseWriter, r *http.Request) {
-	userID := r.Context().Value(middleware.UserIDKey).(int64)
+	ledgerID := r.Context().Value(middleware.LedgerIDKey).(int64)
 
 	now := time.Now()
 	firstOfMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
@@ -176,7 +178,7 @@ func (h *TransactionHandler) Export(w http.ResponseWriter, r *http.Request) {
 	}
 
 	txs, err := h.queries.ExportTransactions(r.Context(), db.ExportTransactionsParams{
-		UserID:   userID,
+		LedgerID: ledgerID,
 		FromDate: pgtype.Date{Time: fromTime, Valid: true},
 		ToDate:   pgtype.Date{Time: toTime, Valid: true},
 	})
@@ -231,6 +233,7 @@ func (h *TransactionHandler) Export(w http.ResponseWriter, r *http.Request) {
 // 把原来的 Update 方法完全替换为这个：
 func (h *TransactionHandler) Update(w http.ResponseWriter, r *http.Request) {
 	userID := r.Context().Value(middleware.UserIDKey).(int64)
+	ledgerID := r.Context().Value(middleware.LedgerIDKey).(int64)
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	if err != nil {
 		respondError(w, http.StatusBadRequest, "invalid transaction id")
@@ -284,7 +287,7 @@ func (h *TransactionHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 调用 Service 层极致的 Update 方法
-	err = h.svc.Update(r.Context(), userID, id, srvReq)
+	err = h.svc.Update(r.Context(), userID, ledgerID, id, srvReq)
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, err.Error())
 		return

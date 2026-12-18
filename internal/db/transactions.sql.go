@@ -13,7 +13,7 @@ import (
 
 const countTransactions = `-- name: CountTransactions :one
 SELECT COUNT(*) FROM transactions t
-WHERE t.user_id = $1
+WHERE t.ledger_id = $1
   AND t.deleted_at IS NULL
   AND t.transacted_at >= $2
   AND t.transacted_at <= $3
@@ -24,7 +24,7 @@ WHERE t.user_id = $1
 `
 
 type CountTransactionsParams struct {
-	UserID    int64       `json:"user_id"`
+	LedgerID  int64       `json:"ledger_id"`
 	FromDate  pgtype.Date `json:"from_date"`
 	ToDate    pgtype.Date `json:"to_date"`
 	AccountID pgtype.Int8 `json:"account_id"`
@@ -33,7 +33,7 @@ type CountTransactionsParams struct {
 
 func (q *Queries) CountTransactions(ctx context.Context, arg CountTransactionsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countTransactions,
-		arg.UserID,
+		arg.LedgerID,
 		arg.FromDate,
 		arg.ToDate,
 		arg.AccountID,
@@ -46,14 +46,15 @@ func (q *Queries) CountTransactions(ctx context.Context, arg CountTransactionsPa
 
 const createReversalTransaction = `-- name: CreateReversalTransaction :one
 INSERT INTO transactions (
-    user_id, type, account_id, from_account_id, to_account_id,
+    user_id, ledger_id, type, account_id, from_account_id, to_account_id,
     category_id, amount, fee_amount, note, transacted_at, reversal_of_id
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 RETURNING id, type, amount, transacted_at, created_at
 `
 
 type CreateReversalTransactionParams struct {
 	UserID        int64       `json:"user_id"`
+	LedgerID      int64       `json:"ledger_id"`
 	Type          string      `json:"type"`
 	AccountID     pgtype.Int8 `json:"account_id"`
 	FromAccountID pgtype.Int8 `json:"from_account_id"`
@@ -77,6 +78,7 @@ type CreateReversalTransactionRow struct {
 func (q *Queries) CreateReversalTransaction(ctx context.Context, arg CreateReversalTransactionParams) (CreateReversalTransactionRow, error) {
 	row := q.db.QueryRow(ctx, createReversalTransaction,
 		arg.UserID,
+		arg.LedgerID,
 		arg.Type,
 		arg.AccountID,
 		arg.FromAccountID,
@@ -101,14 +103,15 @@ func (q *Queries) CreateReversalTransaction(ctx context.Context, arg CreateRever
 
 const createTransaction = `-- name: CreateTransaction :one
 INSERT INTO transactions (
-    user_id, type, account_id, from_account_id, to_account_id,
+    user_id, ledger_id, type, account_id, from_account_id, to_account_id,
     category_id, amount, fee_amount, note, transacted_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING id, user_id, type, account_id, from_account_id, to_account_id, category_id, amount, fee_amount, note, transacted_at, reconciled_at, reversal_of_id, deleted_at, created_at, updated_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+RETURNING id, user_id, ledger_id, type, account_id, from_account_id, to_account_id, category_id, amount, fee_amount, note, transacted_at, reconciled_at, reversal_of_id, deleted_at, created_at, updated_at
 `
 
 type CreateTransactionParams struct {
 	UserID        int64       `json:"user_id"`
+	LedgerID      int64       `json:"ledger_id"`
 	Type          string      `json:"type"`
 	AccountID     pgtype.Int8 `json:"account_id"`
 	FromAccountID pgtype.Int8 `json:"from_account_id"`
@@ -123,6 +126,7 @@ type CreateTransactionParams struct {
 func (q *Queries) CreateTransaction(ctx context.Context, arg CreateTransactionParams) (Transaction, error) {
 	row := q.db.QueryRow(ctx, createTransaction,
 		arg.UserID,
+		arg.LedgerID,
 		arg.Type,
 		arg.AccountID,
 		arg.FromAccountID,
@@ -137,6 +141,7 @@ func (q *Queries) CreateTransaction(ctx context.Context, arg CreateTransactionPa
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
+		&i.LedgerID,
 		&i.Type,
 		&i.AccountID,
 		&i.FromAccountID,
@@ -171,7 +176,7 @@ SELECT
 FROM transactions t
 LEFT JOIN accounts a ON t.account_id = a.id
 LEFT JOIN categories c ON t.category_id = c.id
-WHERE t.user_id = $1
+WHERE t.ledger_id = $1
   AND t.deleted_at IS NULL
   AND t.transacted_at >= $2
   AND t.transacted_at <= $3
@@ -179,7 +184,7 @@ ORDER BY t.transacted_at DESC, t.id DESC
 `
 
 type ExportTransactionsParams struct {
-	UserID   int64       `json:"user_id"`
+	LedgerID int64       `json:"ledger_id"`
 	FromDate pgtype.Date `json:"from_date"`
 	ToDate   pgtype.Date `json:"to_date"`
 }
@@ -196,7 +201,7 @@ type ExportTransactionsRow struct {
 }
 
 func (q *Queries) ExportTransactions(ctx context.Context, arg ExportTransactionsParams) ([]ExportTransactionsRow, error) {
-	rows, err := q.db.Query(ctx, exportTransactions, arg.UserID, arg.FromDate, arg.ToDate)
+	rows, err := q.db.Query(ctx, exportTransactions, arg.LedgerID, arg.FromDate, arg.ToDate)
 	if err != nil {
 		return nil, err
 	}
@@ -225,21 +230,22 @@ func (q *Queries) ExportTransactions(ctx context.Context, arg ExportTransactions
 }
 
 const getTransaction = `-- name: GetTransaction :one
-SELECT id, user_id, type, account_id, from_account_id, to_account_id,
+SELECT id, user_id, ledger_id, type, account_id, from_account_id, to_account_id,
        category_id, amount, fee_amount, note, transacted_at, reconciled_at,
        reversal_of_id, created_at
 FROM transactions
-WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
+WHERE id = $1 AND ledger_id = $2 AND deleted_at IS NULL
 `
 
 type GetTransactionParams struct {
-	ID     int64 `json:"id"`
-	UserID int64 `json:"user_id"`
+	ID       int64 `json:"id"`
+	LedgerID int64 `json:"ledger_id"`
 }
 
 type GetTransactionRow struct {
 	ID            int64              `json:"id"`
 	UserID        int64              `json:"user_id"`
+	LedgerID      int64              `json:"ledger_id"`
 	Type          string             `json:"type"`
 	AccountID     pgtype.Int8        `json:"account_id"`
 	FromAccountID pgtype.Int8        `json:"from_account_id"`
@@ -255,11 +261,12 @@ type GetTransactionRow struct {
 }
 
 func (q *Queries) GetTransaction(ctx context.Context, arg GetTransactionParams) (GetTransactionRow, error) {
-	row := q.db.QueryRow(ctx, getTransaction, arg.ID, arg.UserID)
+	row := q.db.QueryRow(ctx, getTransaction, arg.ID, arg.LedgerID)
 	var i GetTransactionRow
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
+		&i.LedgerID,
 		&i.Type,
 		&i.AccountID,
 		&i.FromAccountID,
@@ -277,19 +284,20 @@ func (q *Queries) GetTransaction(ctx context.Context, arg GetTransactionParams) 
 }
 
 const getTransactionForUpdate = `-- name: GetTransactionForUpdate :one
-SELECT id, user_id, type, account_id, from_account_id, to_account_id, amount, fee_amount
+SELECT id, user_id, ledger_id, type, account_id, from_account_id, to_account_id, amount, fee_amount
 FROM transactions
-WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
+WHERE id = $1 AND ledger_id = $2 AND deleted_at IS NULL
 `
 
 type GetTransactionForUpdateParams struct {
-	ID     int64 `json:"id"`
-	UserID int64 `json:"user_id"`
+	ID       int64 `json:"id"`
+	LedgerID int64 `json:"ledger_id"`
 }
 
 type GetTransactionForUpdateRow struct {
 	ID            int64       `json:"id"`
 	UserID        int64       `json:"user_id"`
+	LedgerID      int64       `json:"ledger_id"`
 	Type          string      `json:"type"`
 	AccountID     pgtype.Int8 `json:"account_id"`
 	FromAccountID pgtype.Int8 `json:"from_account_id"`
@@ -299,11 +307,12 @@ type GetTransactionForUpdateRow struct {
 }
 
 func (q *Queries) GetTransactionForUpdate(ctx context.Context, arg GetTransactionForUpdateParams) (GetTransactionForUpdateRow, error) {
-	row := q.db.QueryRow(ctx, getTransactionForUpdate, arg.ID, arg.UserID)
+	row := q.db.QueryRow(ctx, getTransactionForUpdate, arg.ID, arg.LedgerID)
 	var i GetTransactionForUpdateRow
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
+		&i.LedgerID,
 		&i.Type,
 		&i.AccountID,
 		&i.FromAccountID,
@@ -316,7 +325,7 @@ func (q *Queries) GetTransactionForUpdate(ctx context.Context, arg GetTransactio
 
 const listTransactions = `-- name: ListTransactions :many
 SELECT 
-    t.id, t.user_id, t.type, t.account_id, t.from_account_id, t.to_account_id,
+    t.id, t.user_id, t.ledger_id, t.type, t.account_id, t.from_account_id, t.to_account_id,
     t.category_id, t.amount, t.fee_amount, t.note, t.transacted_at, t.reconciled_at,
     t.reversal_of_id, t.created_at,
     a.name AS account_name,
@@ -328,12 +337,11 @@ LEFT JOIN accounts a ON t.account_id = a.id
 LEFT JOIN accounts fa ON t.from_account_id = fa.id
 LEFT JOIN accounts ta ON t.to_account_id = ta.id
 LEFT JOIN categories c ON t.category_id = c.id
-WHERE t.user_id = $1
+WHERE t.ledger_id = $1
   AND t.deleted_at IS NULL
   AND t.transacted_at >= $2
   AND t.transacted_at <= $3
   AND ($4::bigint IS NULL OR t.account_id = $4 OR t.from_account_id = $4 OR t.to_account_id = $4)
-  -- 新增：标签过滤
   AND ($5::bigint IS NULL OR t.id IN (
       SELECT transaction_id FROM transaction_tags WHERE tag_id = $5
   ))
@@ -342,7 +350,7 @@ LIMIT $7 OFFSET $6
 `
 
 type ListTransactionsParams struct {
-	UserID     int64       `json:"user_id"`
+	LedgerID   int64       `json:"ledger_id"`
 	FromDate   pgtype.Date `json:"from_date"`
 	ToDate     pgtype.Date `json:"to_date"`
 	AccountID  pgtype.Int8 `json:"account_id"`
@@ -354,6 +362,7 @@ type ListTransactionsParams struct {
 type ListTransactionsRow struct {
 	ID              int64              `json:"id"`
 	UserID          int64              `json:"user_id"`
+	LedgerID        int64              `json:"ledger_id"`
 	Type            string             `json:"type"`
 	AccountID       pgtype.Int8        `json:"account_id"`
 	FromAccountID   pgtype.Int8        `json:"from_account_id"`
@@ -374,7 +383,7 @@ type ListTransactionsRow struct {
 
 func (q *Queries) ListTransactions(ctx context.Context, arg ListTransactionsParams) ([]ListTransactionsRow, error) {
 	rows, err := q.db.Query(ctx, listTransactions,
-		arg.UserID,
+		arg.LedgerID,
 		arg.FromDate,
 		arg.ToDate,
 		arg.AccountID,
@@ -392,6 +401,7 @@ func (q *Queries) ListTransactions(ctx context.Context, arg ListTransactionsPara
 		if err := rows.Scan(
 			&i.ID,
 			&i.UserID,
+			&i.LedgerID,
 			&i.Type,
 			&i.AccountID,
 			&i.FromAccountID,
@@ -422,15 +432,15 @@ func (q *Queries) ListTransactions(ctx context.Context, arg ListTransactionsPara
 const listTrashTransactions = `-- name: ListTrashTransactions :many
 SELECT id, type, amount, note, transacted_at, deleted_at
 FROM transactions
-WHERE user_id = $1 AND deleted_at IS NOT NULL
+WHERE ledger_id = $1 AND deleted_at IS NOT NULL
 ORDER BY deleted_at DESC
 LIMIT $2 OFFSET $3
 `
 
 type ListTrashTransactionsParams struct {
-	UserID int64 `json:"user_id"`
-	Limit  int32 `json:"limit"`
-	Offset int32 `json:"offset"`
+	LedgerID int64 `json:"ledger_id"`
+	Limit    int32 `json:"limit"`
+	Offset   int32 `json:"offset"`
 }
 
 type ListTrashTransactionsRow struct {
@@ -443,7 +453,7 @@ type ListTrashTransactionsRow struct {
 }
 
 func (q *Queries) ListTrashTransactions(ctx context.Context, arg ListTrashTransactionsParams) ([]ListTrashTransactionsRow, error) {
-	rows, err := q.db.Query(ctx, listTrashTransactions, arg.UserID, arg.Limit, arg.Offset)
+	rows, err := q.db.Query(ctx, listTrashTransactions, arg.LedgerID, arg.Limit, arg.Offset)
 	if err != nil {
 		return nil, err
 	}
@@ -471,58 +481,58 @@ func (q *Queries) ListTrashTransactions(ctx context.Context, arg ListTrashTransa
 
 const reconcileTransaction = `-- name: ReconcileTransaction :exec
 UPDATE transactions SET reconciled_at = now(), updated_at = now()
-WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
+WHERE id = $1 AND ledger_id = $2 AND deleted_at IS NULL
 `
 
 type ReconcileTransactionParams struct {
-	ID     int64 `json:"id"`
-	UserID int64 `json:"user_id"`
+	ID       int64 `json:"id"`
+	LedgerID int64 `json:"ledger_id"`
 }
 
 func (q *Queries) ReconcileTransaction(ctx context.Context, arg ReconcileTransactionParams) error {
-	_, err := q.db.Exec(ctx, reconcileTransaction, arg.ID, arg.UserID)
+	_, err := q.db.Exec(ctx, reconcileTransaction, arg.ID, arg.LedgerID)
 	return err
 }
 
 const restoreTransaction = `-- name: RestoreTransaction :exec
 UPDATE transactions SET deleted_at = NULL, updated_at = now()
-WHERE id = $1 AND user_id = $2 AND deleted_at IS NOT NULL
+WHERE id = $1 AND ledger_id = $2 AND deleted_at IS NOT NULL
 `
 
 type RestoreTransactionParams struct {
-	ID     int64 `json:"id"`
-	UserID int64 `json:"user_id"`
+	ID       int64 `json:"id"`
+	LedgerID int64 `json:"ledger_id"`
 }
 
 func (q *Queries) RestoreTransaction(ctx context.Context, arg RestoreTransactionParams) error {
-	_, err := q.db.Exec(ctx, restoreTransaction, arg.ID, arg.UserID)
+	_, err := q.db.Exec(ctx, restoreTransaction, arg.ID, arg.LedgerID)
 	return err
 }
 
 const softDeleteTransaction = `-- name: SoftDeleteTransaction :exec
 UPDATE transactions SET deleted_at = now(), updated_at = now()
-WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
+WHERE id = $1 AND ledger_id = $2 AND deleted_at IS NULL
 `
 
 type SoftDeleteTransactionParams struct {
-	ID     int64 `json:"id"`
-	UserID int64 `json:"user_id"`
+	ID       int64 `json:"id"`
+	LedgerID int64 `json:"ledger_id"`
 }
 
 func (q *Queries) SoftDeleteTransaction(ctx context.Context, arg SoftDeleteTransactionParams) error {
-	_, err := q.db.Exec(ctx, softDeleteTransaction, arg.ID, arg.UserID)
+	_, err := q.db.Exec(ctx, softDeleteTransaction, arg.ID, arg.LedgerID)
 	return err
 }
 
 const updateTransaction = `-- name: UpdateTransaction :exec
 UPDATE transactions
 SET category_id = $3, note = $4, transacted_at = $5, updated_at = now()
-WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
+WHERE id = $1 AND ledger_id = $2 AND deleted_at IS NULL
 `
 
 type UpdateTransactionParams struct {
 	ID           int64       `json:"id"`
-	UserID       int64       `json:"user_id"`
+	LedgerID     int64       `json:"ledger_id"`
 	CategoryID   pgtype.Int8 `json:"category_id"`
 	Note         pgtype.Text `json:"note"`
 	TransactedAt pgtype.Date `json:"transacted_at"`
@@ -531,7 +541,7 @@ type UpdateTransactionParams struct {
 func (q *Queries) UpdateTransaction(ctx context.Context, arg UpdateTransactionParams) error {
 	_, err := q.db.Exec(ctx, updateTransaction,
 		arg.ID,
-		arg.UserID,
+		arg.LedgerID,
 		arg.CategoryID,
 		arg.Note,
 		arg.TransactedAt,
@@ -542,12 +552,12 @@ func (q *Queries) UpdateTransaction(ctx context.Context, arg UpdateTransactionPa
 const updateTransactionBase = `-- name: UpdateTransactionBase :exec
 UPDATE transactions
 SET amount = $3, category_id = $4, note = $5, transacted_at = $6, updated_at = now()
-WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
+WHERE id = $1 AND ledger_id = $2 AND deleted_at IS NULL
 `
 
 type UpdateTransactionBaseParams struct {
 	ID           int64       `json:"id"`
-	UserID       int64       `json:"user_id"`
+	LedgerID     int64       `json:"ledger_id"`
 	Amount       int64       `json:"amount"`
 	CategoryID   pgtype.Int8 `json:"category_id"`
 	Note         pgtype.Text `json:"note"`
@@ -557,7 +567,7 @@ type UpdateTransactionBaseParams struct {
 func (q *Queries) UpdateTransactionBase(ctx context.Context, arg UpdateTransactionBaseParams) error {
 	_, err := q.db.Exec(ctx, updateTransactionBase,
 		arg.ID,
-		arg.UserID,
+		arg.LedgerID,
 		arg.Amount,
 		arg.CategoryID,
 		arg.Note,
@@ -574,12 +584,12 @@ SET
     note = $5, 
     transacted_at = $6, 
     updated_at = now()
-WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
+WHERE id = $1 AND ledger_id = $2 AND deleted_at IS NULL
 `
 
 type UpdateTransactionFullParams struct {
 	ID           int64       `json:"id"`
-	UserID       int64       `json:"user_id"`
+	LedgerID     int64       `json:"ledger_id"`
 	Amount       int64       `json:"amount"`
 	CategoryID   pgtype.Int8 `json:"category_id"`
 	Note         pgtype.Text `json:"note"`
@@ -589,7 +599,7 @@ type UpdateTransactionFullParams struct {
 func (q *Queries) UpdateTransactionFull(ctx context.Context, arg UpdateTransactionFullParams) error {
 	_, err := q.db.Exec(ctx, updateTransactionFull,
 		arg.ID,
-		arg.UserID,
+		arg.LedgerID,
 		arg.Amount,
 		arg.CategoryID,
 		arg.Note,

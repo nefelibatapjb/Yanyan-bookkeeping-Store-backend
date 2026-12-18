@@ -34,26 +34,32 @@ INSERT INTO user_roles (user_id, role_id)
 SELECT $1, id FROM roles WHERE code = $2;
 
 -- name: CloneDefaultCategories :exec
-INSERT INTO categories (user_id, name, type, sort_order)
+INSERT INTO categories (user_id, ledger_id, name, type, sort_order)
 VALUES 
-    ($1, '餐饮', 'expense', 10),
-    ($1, '交通', 'expense', 20),
-    ($1, '购物', 'expense', 30),
-    ($1, '居住', 'expense', 40),
-    ($1, '娱乐', 'expense', 50),
-    ($1, '医疗', 'expense', 60),
-    ($1, '工资', 'income', 10),
-    ($1, '理财', 'income', 20),
-    ($1, '其他收入', 'income', 30),
-    ($1, '余额调整', 'expense', 999), -- 新增：余额调整，排最后
-    ($1, '余额调整', 'income', 999);  -- 新增：收入型余额调整，排最后
+    ($1, $2, '餐饮', 'expense', 10),
+    ($1, $2, '交通', 'expense', 20),
+    ($1, $2, '购物', 'expense', 30),
+    ($1, $2, '居住', 'expense', 40),
+    ($1, $2, '娱乐', 'expense', 50),
+    ($1, $2, '医疗', 'expense', 60),
+    ($1, $2, '工资', 'income', 10),
+    ($1, $2, '理财', 'income', 20),
+    ($1, $2, '其他收入', 'income', 30),
+    ($1, $2, '余额调整', 'expense', 999),
+    ($1, $2, '余额调整', 'income', 999);
 
 -- name: CloneDefaultAccounts :exec
-INSERT INTO accounts (user_id, name, type, balance)
+INSERT INTO accounts (user_id, ledger_id, name, type, balance)
 VALUES 
-    ($1, '现金', 'cash', 0),
-    ($1, '支付宝', 'alipay', 0),
-    ($1, '微信', 'wechat', 0);
+    ($1, $2, '现金', 'cash', 0),
+    ($1, $2, '支付宝', 'alipay', 0),
+    ($1, $2, '微信', 'wechat', 0);
 
 -- name: UpdateUserAvatar :exec
 UPDATE users SET avatar = $2, updated_at = now() WHERE id = $1;
+
+-- name: CreateDefaultLedger :one
+INSERT INTO ledgers (name, type) VALUES ($1, 'personal') RETURNING id;
+
+-- name: AddLedgerMember :exec
+INSERT INTO ledger_members (ledger_id, user_id, role) VALUES ($1, $2, $3);

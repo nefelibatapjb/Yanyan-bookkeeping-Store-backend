@@ -27,14 +27,14 @@ type CreateCategoryReq struct {
 }
 
 func (h *CategoryHandler) List(w http.ResponseWriter, r *http.Request) {
-	userID := r.Context().Value(middleware.UserIDKey).(int64)
+	ledgerID := r.Context().Value(middleware.LedgerIDKey).(int64)
 	// 支持 ?type=expense 或 income
 	catType := r.URL.Query().Get("type")
 
 	if catType != "" {
 		cats, err := h.queries.ListCategoriesByType(r.Context(), db.ListCategoriesByTypeParams{
-			UserID: userID,
-			Type:   catType,
+			LedgerID: ledgerID,
+			Type:     catType,
 		})
 		if err != nil {
 			respondError(w, http.StatusInternalServerError, err.Error())
@@ -44,7 +44,7 @@ func (h *CategoryHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cats, err := h.queries.ListCategories(r.Context(), userID)
+	cats, err := h.queries.ListCategories(r.Context(), ledgerID)
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -55,6 +55,7 @@ func (h *CategoryHandler) List(w http.ResponseWriter, r *http.Request) {
 
 func (h *CategoryHandler) Create(w http.ResponseWriter, r *http.Request) {
 	userID := r.Context().Value(middleware.UserIDKey).(int64)
+	ledgerID := r.Context().Value(middleware.LedgerIDKey).(int64)
 	var req CreateCategoryReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		respondError(w, http.StatusBadRequest, "invalid request")
@@ -68,6 +69,7 @@ func (h *CategoryHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	cat, err := h.queries.CreateCategory(r.Context(), db.CreateCategoryParams{
 		UserID:    userID,
+		LedgerID:  ledgerID,
 		ParentID:  parentID,
 		Name:      req.Name,
 		Type:      req.Type,
@@ -81,11 +83,11 @@ func (h *CategoryHandler) Create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *CategoryHandler) Delete(w http.ResponseWriter, r *http.Request) {
-	userID := r.Context().Value(middleware.UserIDKey).(int64)
+	ledgerID := r.Context().Value(middleware.LedgerIDKey).(int64)
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 
 	// 1. 检查分类是否存在
-	cat, err := h.queries.GetCategory(r.Context(), db.GetCategoryParams{ID: id, UserID: userID})
+	cat, err := h.queries.GetCategory(r.Context(), db.GetCategoryParams{ID: id, LedgerID: ledgerID})
 	if err != nil {
 		respondError(w, http.StatusNotFound, "分类不存在")
 		return
@@ -112,8 +114,8 @@ func (h *CategoryHandler) Delete(w http.ResponseWriter, r *http.Request) {
 
 	// 2. 执行软删除
 	err = h.queries.SoftDeleteCategory(r.Context(), db.SoftDeleteCategoryParams{
-		ID:     id,
-		UserID: userID,
+		ID:       id,
+		LedgerID: ledgerID,
 	})
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, err.Error())

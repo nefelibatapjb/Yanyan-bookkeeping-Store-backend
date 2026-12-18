@@ -30,8 +30,9 @@ type CreateAccountReq struct {
 }
 
 func (h *AccountHandler) List(w http.ResponseWriter, r *http.Request) {
-	userID := r.Context().Value(middleware.UserIDKey).(int64)
-	accounts, err := h.queries.ListAccounts(r.Context(), userID)
+	// 取 ledgerID
+	ledgerID := r.Context().Value(middleware.LedgerIDKey).(int64)
+	accounts, err := h.queries.ListAccounts(r.Context(), ledgerID)
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -41,6 +42,7 @@ func (h *AccountHandler) List(w http.ResponseWriter, r *http.Request) {
 
 func (h *AccountHandler) Create(w http.ResponseWriter, r *http.Request) {
 	userID := r.Context().Value(middleware.UserIDKey).(int64)
+	ledgerID := r.Context().Value(middleware.LedgerIDKey).(int64)
 	var req CreateAccountReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		respondError(w, http.StatusBadRequest, "invalid request")
@@ -49,6 +51,7 @@ func (h *AccountHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	acc, err := h.queries.CreateAccount(r.Context(), db.CreateAccountParams{
 		UserID:   userID,
+		LedgerID: ledgerID, // 存入 ledger_id
 		Name:     req.Name,
 		Type:     req.Type,
 		Balance:  req.Balance,
@@ -63,7 +66,7 @@ func (h *AccountHandler) Create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AccountHandler) Delete(w http.ResponseWriter, r *http.Request) {
-	userID := r.Context().Value(middleware.UserIDKey).(int64)
+	ledgerID := r.Context().Value(middleware.LedgerIDKey).(int64)
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 
 	// 1. 检查是否有流水关联
@@ -79,8 +82,8 @@ func (h *AccountHandler) Delete(w http.ResponseWriter, r *http.Request) {
 
 	// 2. 检查余额是否清零
 	acc, err := h.queries.GetAccount(r.Context(), db.GetAccountParams{
-		ID:     id,
-		UserID: userID,
+		ID:       id,
+		LedgerID: ledgerID,
 	})
 	if err == nil && acc.Balance != 0 {
 		respondError(w, http.StatusConflict, "该账户余额不为 0，请先清空余额")
@@ -89,8 +92,8 @@ func (h *AccountHandler) Delete(w http.ResponseWriter, r *http.Request) {
 
 	// 3. 执行软删除
 	err = h.queries.SoftDeleteAccount(r.Context(), db.SoftDeleteAccountParams{
-		ID:     id,
-		UserID: userID,
+		ID:       id,
+		LedgerID: ledgerID,
 	})
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, err.Error())
@@ -105,6 +108,7 @@ type AdjustBalanceReq struct {
 
 func (h *AccountHandler) AdjustBalance(w http.ResponseWriter, r *http.Request) {
 	userID := r.Context().Value(middleware.UserIDKey).(int64)
+	ledgerID := r.Context().Value(middleware.LedgerIDKey).(int64)
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	var req AdjustBalanceReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -123,8 +127,8 @@ func (h *AccountHandler) AdjustBalance(w http.ResponseWriter, r *http.Request) {
 
 	// 1. 获取当前账户
 	acc, err := qtx.GetAccount(r.Context(), db.GetAccountParams{
-		ID:     id,
-		UserID: userID,
+		ID:       id,
+		LedgerID: ledgerID,
 	})
 	if err != nil {
 		respondError(w, http.StatusNotFound, "account not found")
@@ -139,9 +143,9 @@ func (h *AccountHandler) AdjustBalance(w http.ResponseWriter, r *http.Request) {
 
 	// 2. 更新账户余额为目标值
 	err = qtx.UpdateAccountBalance(r.Context(), db.UpdateAccountBalanceParams{
-		ID:      id,
-		UserID:  userID,
-		Balance: diff,
+		ID:       id,
+		LedgerID: ledgerID,
+		Balance:  diff,
 	})
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, err.Error())
@@ -161,9 +165,9 @@ func (h *AccountHandler) AdjustBalance(w http.ResponseWriter, r *http.Request) {
 
 	// 动态查询该分类的 ID
 	cat, err := qtx.GetCategoryByNameAndType(r.Context(), db.GetCategoryByNameAndTypeParams{
-		UserID: userID,
-		Name:   "余额调整",
-		Type:   flowType,
+		LedgerID: ledgerID,
+		Name:     "余额调整",
+		Type:     flowType,
 	})
 	if err != nil {
 		// 如果老用户没这个分类，为了防崩，这里兜底建一个，或者报错

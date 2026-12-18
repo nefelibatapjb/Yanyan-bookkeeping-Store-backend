@@ -35,8 +35,8 @@ type CreateRecurringReq struct {
 }
 
 func (h *RecurringHandler) ListRules(w http.ResponseWriter, r *http.Request) {
-	userID := r.Context().Value(middleware.UserIDKey).(int64)
-	rules, err := h.queries.ListRecurringRules(r.Context(), userID)
+	ledgerID := r.Context().Value(middleware.LedgerIDKey).(int64)
+	rules, err := h.queries.ListRecurringRules(r.Context(), ledgerID)
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -46,6 +46,7 @@ func (h *RecurringHandler) ListRules(w http.ResponseWriter, r *http.Request) {
 
 func (h *RecurringHandler) CreateRule(w http.ResponseWriter, r *http.Request) {
 	userID := r.Context().Value(middleware.UserIDKey).(int64)
+	ledgerID := r.Context().Value(middleware.LedgerIDKey).(int64)
 	var req CreateRecurringReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		respondError(w, http.StatusBadRequest, "invalid request")
@@ -60,6 +61,7 @@ func (h *RecurringHandler) CreateRule(w http.ResponseWriter, r *http.Request) {
 
 	rule, err := h.queries.CreateRecurringRule(r.Context(), db.CreateRecurringRuleParams{
 		UserID:        userID,
+		LedgerID:      ledgerID,
 		AccountID:     req.AccountID,
 		CategoryID:    req.CategoryID,
 		Amount:        req.Amount,
@@ -75,7 +77,7 @@ func (h *RecurringHandler) CreateRule(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *RecurringHandler) DeleteRule(w http.ResponseWriter, r *http.Request) {
-	userID := r.Context().Value(middleware.UserIDKey).(int64)
+	ledgerID := r.Context().Value(middleware.LedgerIDKey).(int64)
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 
 	tx, err := h.pool.Begin(r.Context())
@@ -92,8 +94,8 @@ func (h *RecurringHandler) DeleteRule(w http.ResponseWriter, r *http.Request) {
 
 	// 2. 再删除规则本身
 	err = qtx.DeleteRecurringRule(r.Context(), db.DeleteRecurringRuleParams{
-		ID:     id,
-		UserID: userID,
+		ID:       id,
+		LedgerID: ledgerID,
 	})
 
 	if err != nil {
@@ -110,8 +112,8 @@ func (h *RecurringHandler) DeleteRule(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *RecurringHandler) ListPending(w http.ResponseWriter, r *http.Request) {
-	userID := r.Context().Value(middleware.UserIDKey).(int64)
-	pending, err := h.queries.ListPendingTransactions(r.Context(), userID)
+	ledgerID := r.Context().Value(middleware.LedgerIDKey).(int64)
+	pending, err := h.queries.ListPendingTransactions(r.Context(), ledgerID)
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -125,7 +127,7 @@ type UpdatePendingReq struct {
 }
 
 func (h *RecurringHandler) UpdatePendingStatus(w http.ResponseWriter, r *http.Request) {
-	userID := r.Context().Value(middleware.UserIDKey).(int64)
+	ledgerID := r.Context().Value(middleware.LedgerIDKey).(int64)
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 
 	var req UpdatePendingReq
@@ -135,9 +137,9 @@ func (h *RecurringHandler) UpdatePendingStatus(w http.ResponseWriter, r *http.Re
 	}
 
 	err := h.queries.UpdatePendingStatus(r.Context(), db.UpdatePendingStatusParams{
-		ID:     id,
-		UserID: userID,
-		Status: req.Status,
+		ID:       id,
+		LedgerID: ledgerID,
+		Status:   req.Status,
 	})
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, err.Error())

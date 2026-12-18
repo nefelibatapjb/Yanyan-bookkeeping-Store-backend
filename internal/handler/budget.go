@@ -31,7 +31,7 @@ type CreateBudgetReq struct {
 }
 
 func (h *BudgetHandler) List(w http.ResponseWriter, r *http.Request) {
-	userID := r.Context().Value(middleware.UserIDKey).(int64)
+	ledgerID := r.Context().Value(middleware.LedgerIDKey).(int64)
 
 	// 默认查本月
 	now := time.Now()
@@ -39,7 +39,7 @@ func (h *BudgetHandler) List(w http.ResponseWriter, r *http.Request) {
 	endOfMonth := startOfMonth.AddDate(0, 1, -1)
 
 	budgets, err := h.queries.ListBudgetsWithSpent(r.Context(), db.ListBudgetsWithSpentParams{
-		UserID:    userID,
+		LedgerID:  ledgerID,
 		StartDate: pgtype.Date{Time: startOfMonth, Valid: true},
 		EndDate:   pgtype.Date{Time: endOfMonth, Valid: true},
 	})
@@ -52,6 +52,7 @@ func (h *BudgetHandler) List(w http.ResponseWriter, r *http.Request) {
 
 func (h *BudgetHandler) Create(w http.ResponseWriter, r *http.Request) {
 	userID := r.Context().Value(middleware.UserIDKey).(int64)
+	ledgerID := r.Context().Value(middleware.LedgerIDKey).(int64)
 
 	var req CreateBudgetReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -72,7 +73,7 @@ func (h *BudgetHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	// 1. 检查重叠
 	_, err = h.queries.CheckOverlappingBudget(r.Context(), db.CheckOverlappingBudgetParams{
-		UserID:     userID,
+		LedgerID:   ledgerID,
 		CategoryID: pgtype.Int8{Int64: req.CategoryID, Valid: true},
 		StartDate:  pgtype.Date{Time: startDate, Valid: true},
 		EndDate:    pgtype.Date{Time: endDate, Valid: true},
@@ -86,6 +87,7 @@ func (h *BudgetHandler) Create(w http.ResponseWriter, r *http.Request) {
 	// 2. 正常创建
 	b, err := h.queries.CreateBudget(r.Context(), db.CreateBudgetParams{
 		UserID:     userID,
+		LedgerID:   ledgerID,
 		CategoryID: pgtype.Int8{Int64: req.CategoryID, Valid: true},
 		Amount:     req.Amount,
 		Period:     req.Period,
@@ -101,7 +103,7 @@ func (h *BudgetHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 // Update 修复：之前这里误写成了 DeleteBudget
 func (h *BudgetHandler) Update(w http.ResponseWriter, r *http.Request) {
-	userID := r.Context().Value(middleware.UserIDKey).(int64)
+	ledgerID := r.Context().Value(middleware.LedgerIDKey).(int64)
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 
 	var req CreateBudgetReq
@@ -123,7 +125,7 @@ func (h *BudgetHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 	err = h.queries.UpdateBudget(r.Context(), db.UpdateBudgetParams{
 		ID:         id,
-		UserID:     userID,
+		LedgerID:   ledgerID,
 		CategoryID: pgtype.Int8{Int64: req.CategoryID, Valid: true},
 		Amount:     req.Amount,
 		Period:     req.Period,
@@ -138,12 +140,12 @@ func (h *BudgetHandler) Update(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *BudgetHandler) Delete(w http.ResponseWriter, r *http.Request) {
-	userID := r.Context().Value(middleware.UserIDKey).(int64)
+	ledgerID := r.Context().Value(middleware.LedgerIDKey).(int64)
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 
 	err := h.queries.DeleteBudget(r.Context(), db.DeleteBudgetParams{
-		ID:     id,
-		UserID: userID,
+		ID:       id,
+		LedgerID: ledgerID,
 	})
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, err.Error())

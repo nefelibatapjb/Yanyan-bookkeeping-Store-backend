@@ -40,6 +40,7 @@ func (h *CronHandler) ScanRecurring(w http.ResponseWriter, r *http.Request) {
 		// 1. 生成待确认记录
 		_, err := h.queries.CreatePendingTransaction(r.Context(), db.CreatePendingTransactionParams{
 			UserID:       rule.UserID,
+			LedgerID:     rule.LedgerID,
 			RuleID:       rule.ID,
 			Amount:       rule.Amount,
 			Note:         rule.Note,

@@ -11,6 +11,7 @@ import (
 type Account struct {
 	ID        int64              `json:"id"`
 	UserID    int64              `json:"user_id"`
+	LedgerID  int64              `json:"ledger_id"`
 	Name      string             `json:"name"`
 	Type      string             `json:"type"`
 	Balance   int64              `json:"balance"`
@@ -24,6 +25,7 @@ type Account struct {
 type Budget struct {
 	ID         int64              `json:"id"`
 	UserID     int64              `json:"user_id"`
+	LedgerID   int64              `json:"ledger_id"`
 	CategoryID pgtype.Int8        `json:"category_id"`
 	Amount     int64              `json:"amount"`
 	Period     string             `json:"period"`
@@ -36,6 +38,7 @@ type Budget struct {
 type Category struct {
 	ID        int64              `json:"id"`
 	UserID    int64              `json:"user_id"`
+	LedgerID  int64              `json:"ledger_id"`
 	ParentID  pgtype.Int8        `json:"parent_id"`
 	Name      string             `json:"name"`
 	Type      string             `json:"type"`
@@ -44,9 +47,36 @@ type Category struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
+type Ledger struct {
+	ID        int64              `json:"id"`
+	Name      string             `json:"name"`
+	Type      string             `json:"type"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type LedgerInvitation struct {
+	ID           int64              `json:"id"`
+	LedgerID     int64              `json:"ledger_id"`
+	InviterID    int64              `json:"inviter_id"`
+	InviteeEmail string             `json:"invitee_email"`
+	Token        string             `json:"token"`
+	Status       string             `json:"status"`
+	ExpiresAt    pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+type LedgerMember struct {
+	LedgerID int64              `json:"ledger_id"`
+	UserID   int64              `json:"user_id"`
+	Role     string             `json:"role"`
+	JoinedAt pgtype.Timestamptz `json:"joined_at"`
+}
+
 type PendingTransaction struct {
 	ID           int64              `json:"id"`
 	UserID       int64              `json:"user_id"`
+	LedgerID     int64              `json:"ledger_id"`
 	RuleID       int64              `json:"rule_id"`
 	Amount       int64              `json:"amount"`
 	Note         pgtype.Text        `json:"note"`
@@ -65,6 +95,7 @@ type Permission struct {
 type RecurringRule struct {
 	ID            int64              `json:"id"`
 	UserID        int64              `json:"user_id"`
+	LedgerID      int64              `json:"ledger_id"`
 	AccountID     int64              `json:"account_id"`
 	CategoryID    int64              `json:"category_id"`
 	Amount        int64              `json:"amount"`
@@ -91,6 +122,7 @@ type RolePermission struct {
 type Tag struct {
 	ID        int64              `json:"id"`
 	UserID    int64              `json:"user_id"`
+	LedgerID  int64              `json:"ledger_id"`
 	Name      string             `json:"name"`
 	Color     pgtype.Text        `json:"color"`
 	DeletedAt pgtype.Timestamptz `json:"deleted_at"`
@@ -100,6 +132,7 @@ type Tag struct {
 type Transaction struct {
 	ID            int64              `json:"id"`
 	UserID        int64              `json:"user_id"`
+	LedgerID      int64              `json:"ledger_id"`
 	Type          string             `json:"type"`
 	AccountID     pgtype.Int8        `json:"account_id"`
 	FromAccountID pgtype.Int8        `json:"from_account_id"`

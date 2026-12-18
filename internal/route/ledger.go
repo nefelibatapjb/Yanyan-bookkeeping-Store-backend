@@ -6,7 +6,7 @@ import (
 	"github.com/nefelibatapjb/bookkeeping-backend/internal/middleware"
 )
 
-func RegisterLedger(r chi.Router, acc *handler.AccountHandler, cat *handler.CategoryHandler, tx *handler.TransactionHandler, tag *handler.TagHandler) {
+func RegisterLedger(r chi.Router, acc *handler.AccountHandler, cat *handler.CategoryHandler, tx *handler.TransactionHandler, tag *handler.TagHandler, ledger *handler.LedgerHandler) {
 	r.Route("/accounts", func(r chi.Router) {
 		r.Get("/", acc.List)
 		r.Put("/{id}/balance", acc.AdjustBalance)
@@ -39,5 +39,15 @@ func RegisterLedger(r chi.Router, acc *handler.AccountHandler, cat *handler.Cate
 	r.Route("/tags", func(r chi.Router) {
 		r.Get("/", tag.List)
 		r.Post("/", tag.Create)
+	})
+
+	r.Route("/ledgers", func(r chi.Router) {
+		r.Get("/", ledger.List)
+		r.Post("/", ledger.Create)
+		r.Post("/invite", ledger.InviteMember)        // 发邀请
+		r.Get("/members", ledger.ListMembers)         // 成员列表
+		r.Get("/invitations", ledger.ListInvitations) // 邀请记录
+		r.Put("/members/{user_id}/role", ledger.UpdateMemberRole)
+		r.Delete("/members/{user_id}", ledger.RemoveMember)
 	})
 }

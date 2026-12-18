@@ -20,6 +20,7 @@ type Deps struct {
 	Cron        *handler.CronHandler
 	Recurring   *handler.RecurringHandler
 	Tag         *handler.TagHandler
+	Ledger      *handler.LedgerHandler
 }
 
 func Setup(r *chi.Mux, deps Deps, queries *db.Queries, jwtSecret string, enableSwagger bool) {
@@ -34,14 +35,27 @@ func Setup(r *chi.Mux, deps Deps, queries *db.Queries, jwtSecret string, enableS
 	r.Route("/api/v1", func(r chi.Router) {
 		RegisterAuthRoutes(r, deps.Auth)
 
-		// 需要鉴权的接口分组
+		// 新增：公开获取邀请详情（不需要 token）
+		r.Get("/invitations/{token}", deps.Ledger.GetInvitationInfo)
+
+		// 第一层：只要登录即可（不要求当前选中账本）
 		r.Group(func(r chi.Router) {
 			r.Use(middleware.Auth(jwtSecret, queries))
 
-			RegisterUserRoutes(r, deps.Auth)
-			RegisterLedger(r, deps.Account, deps.Category, deps.Transaction, deps.Tag)
-			RegisterStatsRoutes(r, deps.Stats)
-			RegisterPlanningRoutes(r, deps.Budget, deps.Recurring)
+			// 邀请接受/拒绝：用户此时可能还不是账本成员
+			r.Post("/invitations/{token}/accept", deps.Ledger.AcceptInvite)
+			r.Post("/invitations/{token}/reject", deps.Ledger.RejectInvite)
+
+			// 第二层：需要具体的账本上下文
+			r.Group(func(r chi.Router) {
+				r.Use(middleware.RequireLedger(queries))
+
+				RegisterUserRoutes(r, deps.Auth)
+				RegisterLedger(r, deps.Account, deps.Category, deps.Transaction, deps.Tag, deps.Ledger)
+				RegisterStatsRoutes(r, deps.Stats)
+				RegisterPlanningRoutes(r, deps.Budget, deps.Recurring)
+
+			})
 		})
 	})
 }

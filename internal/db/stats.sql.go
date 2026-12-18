@@ -17,11 +17,10 @@ SELECT
     COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE 0 END), 0)::BIGINT AS income,
     COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount + t.fee_amount ELSE 0 END), 0)::BIGINT AS expense
 FROM transactions t
-WHERE t.user_id = $1
+WHERE t.ledger_id = $1
   AND t.deleted_at IS NULL
   AND t.transacted_at >= $2
-  -- 修复点：明确使用 t.user_id
-  AND t.category_id NOT IN (SELECT id FROM categories WHERE name = '余额调整' AND user_id = t.user_id)
+  AND t.category_id NOT IN (SELECT id FROM categories WHERE name = '余额调整' AND ledger_id = t.ledger_id)
   AND (
     $3::bigint IS NULL 
     OR t.account_id = $3 
@@ -32,7 +31,7 @@ ORDER BY month ASC
 `
 
 type GetAccountTrendStatsParams struct {
-	UserID    int64       `json:"user_id"`
+	LedgerID  int64       `json:"ledger_id"`
 	FromDate  pgtype.Date `json:"from_date"`
 	AccountID pgtype.Int8 `json:"account_id"`
 }
@@ -44,7 +43,7 @@ type GetAccountTrendStatsRow struct {
 }
 
 func (q *Queries) GetAccountTrendStats(ctx context.Context, arg GetAccountTrendStatsParams) ([]GetAccountTrendStatsRow, error) {
-	rows, err := q.db.Query(ctx, getAccountTrendStats, arg.UserID, arg.FromDate, arg.AccountID)
+	rows, err := q.db.Query(ctx, getAccountTrendStats, arg.LedgerID, arg.FromDate, arg.AccountID)
 	if err != nil {
 		return nil, err
 	}
@@ -67,19 +66,19 @@ const getCategoryExpenseStats = `-- name: GetCategoryExpenseStats :many
 SELECT c.id, c.name, SUM(t.amount + t.fee_amount)::BIGINT AS total
 FROM transactions t
 JOIN categories c ON c.id = t.category_id
-WHERE t.user_id = $1
+WHERE t.ledger_id = $1
   AND t.type = 'expense'
   AND t.deleted_at IS NULL
   AND t.transacted_at >= $2
   AND t.transacted_at <= $3
-  AND c.name != '余额调整' -- 排除余额调整
+  AND c.name != '余额调整'
   AND ($4::bigint IS NULL OR t.account_id = $4)
 GROUP BY c.id, c.name
 ORDER BY total DESC
 `
 
 type GetCategoryExpenseStatsParams struct {
-	UserID    int64       `json:"user_id"`
+	LedgerID  int64       `json:"ledger_id"`
 	FromDate  pgtype.Date `json:"from_date"`
 	ToDate    pgtype.Date `json:"to_date"`
 	AccountID pgtype.Int8 `json:"account_id"`
@@ -93,7 +92,7 @@ type GetCategoryExpenseStatsRow struct {
 
 func (q *Queries) GetCategoryExpenseStats(ctx context.Context, arg GetCategoryExpenseStatsParams) ([]GetCategoryExpenseStatsRow, error) {
 	rows, err := q.db.Query(ctx, getCategoryExpenseStats,
-		arg.UserID,
+		arg.LedgerID,
 		arg.FromDate,
 		arg.ToDate,
 		arg.AccountID,
@@ -122,16 +121,16 @@ SELECT
     COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount + t.fee_amount ELSE 0 END), 0)::BIGINT AS total_expense
 FROM transactions t
 LEFT JOIN categories c ON t.category_id = c.id
-WHERE t.user_id = $1
+WHERE t.ledger_id = $1
   AND t.deleted_at IS NULL
   AND t.transacted_at >= $2
   AND t.transacted_at <= $3
-  AND (c.name IS NULL OR c.name != '余额调整') -- 排除余额调整
+  AND (c.name IS NULL OR c.name != '余额调整')
   AND ($4::bigint IS NULL OR t.account_id = $4 OR t.from_account_id = $4)
 `
 
 type GetMonthlyStatsParams struct {
-	UserID    int64       `json:"user_id"`
+	LedgerID  int64       `json:"ledger_id"`
 	FromDate  pgtype.Date `json:"from_date"`
 	ToDate    pgtype.Date `json:"to_date"`
 	AccountID pgtype.Int8 `json:"account_id"`
@@ -144,7 +143,7 @@ type GetMonthlyStatsRow struct {
 
 func (q *Queries) GetMonthlyStats(ctx context.Context, arg GetMonthlyStatsParams) (GetMonthlyStatsRow, error) {
 	row := q.db.QueryRow(ctx, getMonthlyStats,
-		arg.UserID,
+		arg.LedgerID,
 		arg.FromDate,
 		arg.ToDate,
 		arg.AccountID,
@@ -160,17 +159,16 @@ SELECT
     COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE 0 END), 0)::BIGINT AS income,
     COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount + t.fee_amount ELSE 0 END), 0)::BIGINT AS expense
 FROM transactions t
-WHERE t.user_id = $1
+WHERE t.ledger_id = $1
   AND t.deleted_at IS NULL
   AND t.transacted_at >= $2
-  -- 修复点：明确使用 t.user_id
-  AND t.category_id NOT IN (SELECT id FROM categories WHERE name = '余额调整' AND user_id = t.user_id)
+  AND t.category_id NOT IN (SELECT id FROM categories WHERE name = '余额调整' AND ledger_id = t.ledger_id)
 GROUP BY to_char(t.transacted_at, 'YYYY-MM')
 ORDER BY month ASC
 `
 
 type GetTrendStatsParams struct {
-	UserID   int64       `json:"user_id"`
+	LedgerID int64       `json:"ledger_id"`
 	FromDate pgtype.Date `json:"from_date"`
 }
 
@@ -181,7 +179,7 @@ type GetTrendStatsRow struct {
 }
 
 func (q *Queries) GetTrendStats(ctx context.Context, arg GetTrendStatsParams) ([]GetTrendStatsRow, error) {
-	rows, err := q.db.Query(ctx, getTrendStats, arg.UserID, arg.FromDate)
+	rows, err := q.db.Query(ctx, getTrendStats, arg.LedgerID, arg.FromDate)
 	if err != nil {
 		return nil, err
 	}

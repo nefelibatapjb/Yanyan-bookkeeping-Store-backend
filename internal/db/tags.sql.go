@@ -28,15 +28,16 @@ func (q *Queries) AddTransactionTag(ctx context.Context, arg AddTransactionTagPa
 }
 
 const createTag = `-- name: CreateTag :one
-INSERT INTO tags (user_id, name, color)
-VALUES ($1, $2, $3)
+INSERT INTO tags (user_id, ledger_id, name, color)
+VALUES ($1, $2, $3, $4)
 RETURNING id, name, color, created_at
 `
 
 type CreateTagParams struct {
-	UserID int64       `json:"user_id"`
-	Name   string      `json:"name"`
-	Color  pgtype.Text `json:"color"`
+	UserID   int64       `json:"user_id"`
+	LedgerID int64       `json:"ledger_id"`
+	Name     string      `json:"name"`
+	Color    pgtype.Text `json:"color"`
 }
 
 type CreateTagRow struct {
@@ -47,7 +48,12 @@ type CreateTagRow struct {
 }
 
 func (q *Queries) CreateTag(ctx context.Context, arg CreateTagParams) (CreateTagRow, error) {
-	row := q.db.QueryRow(ctx, createTag, arg.UserID, arg.Name, arg.Color)
+	row := q.db.QueryRow(ctx, createTag,
+		arg.UserID,
+		arg.LedgerID,
+		arg.Name,
+		arg.Color,
+	)
 	var i CreateTagRow
 	err := row.Scan(
 		&i.ID,
@@ -59,22 +65,23 @@ func (q *Queries) CreateTag(ctx context.Context, arg CreateTagParams) (CreateTag
 }
 
 const listTags = `-- name: ListTags :many
-SELECT id, user_id, name, color, created_at
+SELECT id, user_id, ledger_id, name, color, created_at
 FROM tags
-WHERE user_id = $1 AND deleted_at IS NULL
+WHERE ledger_id = $1 AND deleted_at IS NULL
 ORDER BY name ASC
 `
 
 type ListTagsRow struct {
 	ID        int64              `json:"id"`
 	UserID    int64              `json:"user_id"`
+	LedgerID  int64              `json:"ledger_id"`
 	Name      string             `json:"name"`
 	Color     pgtype.Text        `json:"color"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
-func (q *Queries) ListTags(ctx context.Context, userID int64) ([]ListTagsRow, error) {
-	rows, err := q.db.Query(ctx, listTags, userID)
+func (q *Queries) ListTags(ctx context.Context, ledgerID int64) ([]ListTagsRow, error) {
+	rows, err := q.db.Query(ctx, listTags, ledgerID)
 	if err != nil {
 		return nil, err
 	}
@@ -85,6 +92,7 @@ func (q *Queries) ListTags(ctx context.Context, userID int64) ([]ListTagsRow, er
 		if err := rows.Scan(
 			&i.ID,
 			&i.UserID,
+			&i.LedgerID,
 			&i.Name,
 			&i.Color,
 			&i.CreatedAt,
@@ -150,15 +158,15 @@ func (q *Queries) RemoveTransactionTag(ctx context.Context, arg RemoveTransactio
 
 const softDeleteTag = `-- name: SoftDeleteTag :exec
 UPDATE tags SET deleted_at = now()
-WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
+WHERE id = $1 AND ledger_id = $2 AND deleted_at IS NULL
 `
 
 type SoftDeleteTagParams struct {
-	ID     int64 `json:"id"`
-	UserID int64 `json:"user_id"`
+	ID       int64 `json:"id"`
+	LedgerID int64 `json:"ledger_id"`
 }
 
 func (q *Queries) SoftDeleteTag(ctx context.Context, arg SoftDeleteTagParams) error {
-	_, err := q.db.Exec(ctx, softDeleteTag, arg.ID, arg.UserID)
+	_, err := q.db.Exec(ctx, softDeleteTag, arg.ID, arg.LedgerID)
 	return err
 }

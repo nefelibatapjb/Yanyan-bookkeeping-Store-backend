@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/nefelibatapjb/bookkeeping-backend/internal/db"
@@ -15,9 +16,10 @@ type contextKey string
 const (
 	UserIDKey      contextKey = "user_id"
 	PermissionsKey contextKey = "permissions"
+	LedgerIDKey    contextKey = "ledger_id"
 )
 
-// Auth 中间件：校验 JWT 并将用户信息注入 context
+// Auth 中间件：校验 JWT 并将用户信息注入 context, 只负责解析 JWT，校验用户身份
 func Auth(jwtSecret string, queries *db.Queries) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -44,6 +46,43 @@ func Auth(jwtSecret string, queries *db.Queries) func(http.Handler) http.Handler
 			// 将 user_id 和 permissions 注入 context
 			ctx := context.WithValue(r.Context(), UserIDKey, claims.UserID)
 			ctx = context.WithValue(ctx, PermissionsKey, perms)
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+}
+
+// RequireLedger 校验当前请求的账本权限，并注入 LedgerIDKey
+func RequireLedger(queries *db.Queries) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			userID := r.Context().Value(UserIDKey).(int64)
+			ledgerIDStr := r.Header.Get("X-Ledger-ID")
+
+			if ledgerIDStr == "" {
+				ledgers, err := queries.ListUserLedgers(r.Context(), userID)
+				if err != nil || len(ledgers) == 0 {
+					unauthorized(w, "failed to load ledgers")
+					return
+				}
+				ledgerIDStr = strconv.FormatInt(ledgers[0].ID, 10)
+			}
+
+			ledgerID, err := strconv.ParseInt(ledgerIDStr, 10, 64)
+			if err != nil {
+				unauthorized(w, "invalid ledger id")
+				return
+			}
+
+			_, err = queries.GetLedgerMember(r.Context(), db.GetLedgerMemberParams{
+				LedgerID: ledgerID,
+				UserID:   userID,
+			})
+			if err != nil {
+				unauthorized(w, "no access to this ledger")
+				return
+			}
+
+			ctx := context.WithValue(r.Context(), LedgerIDKey, ledgerID)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}

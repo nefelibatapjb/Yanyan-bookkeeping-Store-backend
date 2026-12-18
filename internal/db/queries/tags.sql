@@ -1,17 +1,17 @@
 -- name: ListTags :many
-SELECT id, user_id, name, color, created_at
+SELECT id, user_id, ledger_id, name, color, created_at
 FROM tags
-WHERE user_id = $1 AND deleted_at IS NULL
+WHERE ledger_id = $1 AND deleted_at IS NULL
 ORDER BY name ASC;
 
 -- name: CreateTag :one
-INSERT INTO tags (user_id, name, color)
-VALUES ($1, $2, $3)
+INSERT INTO tags (user_id, ledger_id, name, color)
+VALUES ($1, $2, $3, $4)
 RETURNING id, name, color, created_at;
 
 -- name: SoftDeleteTag :exec
 UPDATE tags SET deleted_at = now()
-WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL;
+WHERE id = $1 AND ledger_id = $2 AND deleted_at IS NULL;
 
 -- name: AddTransactionTag :exec
 INSERT INTO transaction_tags (transaction_id, tag_id)

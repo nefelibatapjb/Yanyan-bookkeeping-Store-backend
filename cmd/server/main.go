@@ -65,6 +65,7 @@ func main() {
 	// 4. 初始化 Service
 	authSvc := service.NewAuthService(pool, queries, cfg.JWTSecret)
 	transactionSvc := service.NewTransactionService(pool, queries)
+	mailSvc := service.NewMailService()
 
 	// 5. 初始化 Handler
 	healthHandler := handler.NewHealthHandler(queries)
@@ -77,6 +78,7 @@ func main() {
 	cronHandler := handler.NewCronHandler(queries)
 	recurringHandler := handler.NewRecurringHandler(queries, pool)
 	tagHandler := handler.NewTagHandler(queries)
+	ledgerHandler := handler.NewLedgerHandler(queries, pool, mailSvc)
 
 	// 6. 路由挂载
 	r := chi.NewRouter()
@@ -87,7 +89,7 @@ func main() {
 		// 允许的来源，本地开发是 5173，线上部署后可以改成你的 Cloudflare Pages 域名
 		AllowedOrigins:   []string{"http://localhost:5173", "https://*"},
 		AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
-		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-CSRF-Token"},
+		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-CSRF-Token", "X-Ledger-ID"},
 		ExposedHeaders:   []string{"Link"},
 		AllowCredentials: true, // 允许携带 Cookie 或 Authorization
 		MaxAge:           300,  // 预检请求缓存时间（秒）
@@ -108,6 +110,7 @@ func main() {
 		Cron:        cronHandler,
 		Recurring:   recurringHandler,
 		Tag:         tagHandler,
+		Ledger:      ledgerHandler,
 	}, queries, cfg.JWTSecret, cfg.Env != "production")
 
 	// 7. 启动服务器

@@ -25,62 +25,61 @@ func (q *Queries) CountTransactionsByAccount(ctx context.Context, accountID pgty
 }
 
 const createAccount = `-- name: CreateAccount :one
-INSERT INTO accounts (user_id, name, type, balance, currency)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING id, name, type, balance, currency, created_at
+INSERT INTO accounts (user_id, ledger_id, name, type, balance, currency)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id, user_id, ledger_id, name, type, balance, currency, is_active, deleted_at, created_at, updated_at
 `
 
 type CreateAccountParams struct {
 	UserID   int64  `json:"user_id"`
+	LedgerID int64  `json:"ledger_id"`
 	Name     string `json:"name"`
 	Type     string `json:"type"`
 	Balance  int64  `json:"balance"`
 	Currency string `json:"currency"`
 }
 
-type CreateAccountRow struct {
-	ID        int64              `json:"id"`
-	Name      string             `json:"name"`
-	Type      string             `json:"type"`
-	Balance   int64              `json:"balance"`
-	Currency  string             `json:"currency"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-}
-
-func (q *Queries) CreateAccount(ctx context.Context, arg CreateAccountParams) (CreateAccountRow, error) {
+func (q *Queries) CreateAccount(ctx context.Context, arg CreateAccountParams) (Account, error) {
 	row := q.db.QueryRow(ctx, createAccount,
 		arg.UserID,
+		arg.LedgerID,
 		arg.Name,
 		arg.Type,
 		arg.Balance,
 		arg.Currency,
 	)
-	var i CreateAccountRow
+	var i Account
 	err := row.Scan(
 		&i.ID,
+		&i.UserID,
+		&i.LedgerID,
 		&i.Name,
 		&i.Type,
 		&i.Balance,
 		&i.Currency,
+		&i.IsActive,
+		&i.DeletedAt,
 		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
 
 const getAccount = `-- name: GetAccount :one
-SELECT id, user_id, name, type, balance, currency, is_active, created_at, updated_at
+SELECT id, user_id, ledger_id, name, type, balance, currency, is_active, created_at, updated_at
 FROM accounts
-WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
+WHERE id = $1 AND ledger_id = $2 AND deleted_at IS NULL
 `
 
 type GetAccountParams struct {
-	ID     int64 `json:"id"`
-	UserID int64 `json:"user_id"`
+	ID       int64 `json:"id"`
+	LedgerID int64 `json:"ledger_id"`
 }
 
 type GetAccountRow struct {
 	ID        int64              `json:"id"`
 	UserID    int64              `json:"user_id"`
+	LedgerID  int64              `json:"ledger_id"`
 	Name      string             `json:"name"`
 	Type      string             `json:"type"`
 	Balance   int64              `json:"balance"`
@@ -91,11 +90,12 @@ type GetAccountRow struct {
 }
 
 func (q *Queries) GetAccount(ctx context.Context, arg GetAccountParams) (GetAccountRow, error) {
-	row := q.db.QueryRow(ctx, getAccount, arg.ID, arg.UserID)
+	row := q.db.QueryRow(ctx, getAccount, arg.ID, arg.LedgerID)
 	var i GetAccountRow
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
+		&i.LedgerID,
 		&i.Name,
 		&i.Type,
 		&i.Balance,
@@ -108,15 +108,16 @@ func (q *Queries) GetAccount(ctx context.Context, arg GetAccountParams) (GetAcco
 }
 
 const listAccounts = `-- name: ListAccounts :many
-SELECT id, user_id, name, type, balance, currency, is_active, created_at, updated_at
+SELECT id, user_id, ledger_id, name, type, balance, currency, is_active, created_at, updated_at
 FROM accounts
-WHERE user_id = $1 AND deleted_at IS NULL
+WHERE ledger_id = $1 AND deleted_at IS NULL
 ORDER BY created_at ASC
 `
 
 type ListAccountsRow struct {
 	ID        int64              `json:"id"`
 	UserID    int64              `json:"user_id"`
+	LedgerID  int64              `json:"ledger_id"`
 	Name      string             `json:"name"`
 	Type      string             `json:"type"`
 	Balance   int64              `json:"balance"`
@@ -126,8 +127,8 @@ type ListAccountsRow struct {
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
 
-func (q *Queries) ListAccounts(ctx context.Context, userID int64) ([]ListAccountsRow, error) {
-	rows, err := q.db.Query(ctx, listAccounts, userID)
+func (q *Queries) ListAccounts(ctx context.Context, ledgerID int64) ([]ListAccountsRow, error) {
+	rows, err := q.db.Query(ctx, listAccounts, ledgerID)
 	if err != nil {
 		return nil, err
 	}
@@ -138,6 +139,7 @@ func (q *Queries) ListAccounts(ctx context.Context, userID int64) ([]ListAccount
 		if err := rows.Scan(
 			&i.ID,
 			&i.UserID,
+			&i.LedgerID,
 			&i.Name,
 			&i.Type,
 			&i.Balance,
@@ -158,28 +160,28 @@ func (q *Queries) ListAccounts(ctx context.Context, userID int64) ([]ListAccount
 
 const softDeleteAccount = `-- name: SoftDeleteAccount :exec
 UPDATE accounts SET deleted_at = now(), updated_at = now()
-WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
+WHERE id = $1 AND ledger_id = $2 AND deleted_at IS NULL
 `
 
 type SoftDeleteAccountParams struct {
-	ID     int64 `json:"id"`
-	UserID int64 `json:"user_id"`
+	ID       int64 `json:"id"`
+	LedgerID int64 `json:"ledger_id"`
 }
 
 func (q *Queries) SoftDeleteAccount(ctx context.Context, arg SoftDeleteAccountParams) error {
-	_, err := q.db.Exec(ctx, softDeleteAccount, arg.ID, arg.UserID)
+	_, err := q.db.Exec(ctx, softDeleteAccount, arg.ID, arg.LedgerID)
 	return err
 }
 
 const updateAccount = `-- name: UpdateAccount :exec
 UPDATE accounts
 SET name = $3, type = $4, is_active = $5, updated_at = now()
-WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
+WHERE id = $1 AND ledger_id = $2 AND deleted_at IS NULL
 `
 
 type UpdateAccountParams struct {
 	ID       int64  `json:"id"`
-	UserID   int64  `json:"user_id"`
+	LedgerID int64  `json:"ledger_id"`
 	Name     string `json:"name"`
 	Type     string `json:"type"`
 	IsActive bool   `json:"is_active"`
@@ -188,7 +190,7 @@ type UpdateAccountParams struct {
 func (q *Queries) UpdateAccount(ctx context.Context, arg UpdateAccountParams) error {
 	_, err := q.db.Exec(ctx, updateAccount,
 		arg.ID,
-		arg.UserID,
+		arg.LedgerID,
 		arg.Name,
 		arg.Type,
 		arg.IsActive,
@@ -198,16 +200,16 @@ func (q *Queries) UpdateAccount(ctx context.Context, arg UpdateAccountParams) er
 
 const updateAccountBalance = `-- name: UpdateAccountBalance :exec
 UPDATE accounts SET balance = balance + $3, updated_at = now()
-WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
+WHERE id = $1 AND ledger_id = $2 AND deleted_at IS NULL
 `
 
 type UpdateAccountBalanceParams struct {
-	ID      int64 `json:"id"`
-	UserID  int64 `json:"user_id"`
-	Balance int64 `json:"balance"`
+	ID       int64 `json:"id"`
+	LedgerID int64 `json:"ledger_id"`
+	Balance  int64 `json:"balance"`
 }
 
 func (q *Queries) UpdateAccountBalance(ctx context.Context, arg UpdateAccountBalanceParams) error {
-	_, err := q.db.Exec(ctx, updateAccountBalance, arg.ID, arg.UserID, arg.Balance)
+	_, err := q.db.Exec(ctx, updateAccountBalance, arg.ID, arg.LedgerID, arg.Balance)
 	return err
 }

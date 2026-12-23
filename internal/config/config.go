@@ -8,11 +8,13 @@ import (
 )
 
 type Config struct {
-	Env         string
-	DatabaseURL string
-	JWTSecret   string
-	CronSecret  string
-	Port        string
+	Env          string
+	DatabaseURL  string
+	RedisURL     string
+	JWTSecret    string
+	CronSecret   string
+	Port         string
+	MetricsToken string
 }
 
 func Load() (*Config, error) {
@@ -21,11 +23,13 @@ func Load() (*Config, error) {
 	_ = godotenv.Load()
 
 	return &Config{
-		Env:         getEnv("ENV", "development"),
-		DatabaseURL: requiredEnv("DATABASE_URL"),
-		JWTSecret:   requiredEnv("JWT_SECRET"),
-		CronSecret:  requiredEnv("CRON_SECRET"),
-		Port:        getEnv("PORT", "8080"),
+		Env:          getEnv("ENV", "development"),
+		DatabaseURL:  requiredEnv("DATABASE_URL"),
+		RedisURL:     requiredEnv("REDIS_URL"),
+		JWTSecret:    requiredEnv("JWT_SECRET"),
+		CronSecret:   requiredEnv("CRON_SECRET"),
+		Port:         getEnv("PORT", "8080"),
+		MetricsToken: getEnv("METRICS_TOKEN", ""),
 	}, nil
 }
 

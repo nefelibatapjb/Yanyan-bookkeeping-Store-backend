@@ -33,7 +33,12 @@ func Setup(r *chi.Mux, deps Deps, queries *db.Queries, jwtSecret string, enableS
 	r.Post("/internal/cron/scan-recurring", deps.Cron.ScanRecurring)
 
 	r.Route("/api/v1", func(r chi.Router) {
-		RegisterAuthRoutes(r, deps.Auth)
+
+		// 公开鉴权接口加 IP 失败限流
+		r.Group(func(r chi.Router) {
+			r.Use(middleware.LoginRateLimit)
+			RegisterAuthRoutes(r, deps.Auth)
+		})
 
 		// 新增：公开获取邀请详情（不需要 token）
 		r.Get("/invitations/{token}", deps.Ledger.GetInvitationInfo)
@@ -49,6 +54,8 @@ func Setup(r *chi.Mux, deps Deps, queries *db.Queries, jwtSecret string, enableS
 			// 第二层：需要具体的账本上下文
 			r.Group(func(r chi.Router) {
 				r.Use(middleware.RequireLedger(queries))
+				r.Use(middleware.Idempotency) // 新增：只对 POST 生效
+				r.Use(middleware.RateLimit)   // 新增限流
 
 				RegisterUserRoutes(r, deps.Auth)
 				RegisterLedger(r, deps.Account, deps.Category, deps.Transaction, deps.Tag, deps.Ledger)

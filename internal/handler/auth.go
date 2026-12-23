@@ -86,12 +86,15 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	ip := middleware.ClientIP(r)
 	token, err := h.svc.Login(r.Context(), req.Email, req.Password)
 	if err != nil {
+		middleware.IncrLoginFail(r.Context(), ip)
 		respondError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
+	middleware.ResetLoginFail(r.Context(), ip)
 	respondJSON(w, http.StatusOK, LoginRes{Token: token})
 }
 

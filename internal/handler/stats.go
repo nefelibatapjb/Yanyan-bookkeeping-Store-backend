@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/nefelibatapjb/bookkeeping-backend/internal/db"
 	"github.com/nefelibatapjb/bookkeeping-backend/internal/middleware"
+	"github.com/nefelibatapjb/bookkeeping-backend/internal/pkg/cache"
 )
 
 type StatsHandler struct {
@@ -57,6 +58,20 @@ func (h *StatsHandler) GetMonthlyStats(w http.ResponseWriter, r *http.Request) {
 		AccountID: accountID,
 	}
 
+	accKey := ""
+	if accountID.Valid {
+		accKey = strconv.FormatInt(accountID.Int64, 10)
+	}
+	version := cache.GetLedgerVersion(r.Context(), ledgerID)
+	cacheKey := cache.StatsMonthlyKey(ledgerID, version, year, month, accKey)
+
+	// 1. 先读缓存
+	var cached map[string]any
+	if cache.GetJSON(r.Context(), cacheKey, &cached) {
+		respondJSON(w, http.StatusOK, cached)
+		return
+	}
+
 	// 1. 获取总览
 	overview, err := h.queries.GetMonthlyStats(r.Context(), params)
 	if err != nil {
@@ -77,12 +92,17 @@ func (h *StatsHandler) GetMonthlyStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	respondJSON(w, http.StatusOK, map[string]interface{}{
+	resp := map[string]interface{}{
 		"total_income":  overview.TotalIncome,
 		"total_expense": overview.TotalExpense,
 		"balance":       overview.TotalIncome - overview.TotalExpense,
 		"categories":    categories,
-	})
+	}
+
+	// 3. 写缓存 3 分钟
+	cache.SetJSON(r.Context(), cacheKey, resp, 3*time.Minute)
+
+	respondJSON(w, http.StatusOK, resp)
 }
 
 // GetTrendStats 返回近 N 个月的收支趋势
@@ -114,6 +134,19 @@ func (h *StatsHandler) GetTrendStats(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	fromTime := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.Local).AddDate(0, -months+1, 0)
 
+	accKey := ""
+	if accountID.Valid {
+		accKey = strconv.FormatInt(accountID.Int64, 10)
+	}
+	version := cache.GetLedgerVersion(r.Context(), ledgerID)
+	cacheKey := cache.StatsTrendKey(ledgerID, version, months, accKey)
+
+	var cached []db.GetAccountTrendStatsRow
+	if cache.GetJSON(r.Context(), cacheKey, &cached) {
+		respondJSON(w, http.StatusOK, cached)
+		return
+	}
+
 	trends, err := h.queries.GetAccountTrendStats(r.Context(), db.GetAccountTrendStatsParams{
 		LedgerID:  ledgerID,
 		FromDate:  pgtype.Date{Time: fromTime, Valid: true},
@@ -123,6 +156,8 @@ func (h *StatsHandler) GetTrendStats(w http.ResponseWriter, r *http.Request) {
 		respondError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+
+	cache.SetJSON(r.Context(), cacheKey, trends, 3*time.Minute)
 
 	respondJSON(w, http.StatusOK, trends)
 }

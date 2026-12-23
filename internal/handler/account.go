@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nefelibatapjb/bookkeeping-backend/internal/db"
 	middleware "github.com/nefelibatapjb/bookkeeping-backend/internal/middleware"
+	"github.com/nefelibatapjb/bookkeeping-backend/internal/pkg/cache"
 )
 
 type AccountHandler struct {
@@ -32,11 +33,23 @@ type CreateAccountReq struct {
 func (h *AccountHandler) List(w http.ResponseWriter, r *http.Request) {
 	// 取 ledgerID
 	ledgerID := r.Context().Value(middleware.LedgerIDKey).(int64)
+
+	version := cache.GetLedgerVersion(r.Context(), ledgerID)
+	cacheKey := cache.AccountListKey(ledgerID, version)
+
+	var cached []db.Account
+	if cache.GetJSON(r.Context(), cacheKey, &cached) {
+		respondJSON(w, http.StatusOK, cached)
+		return
+	}
+
 	accounts, err := h.queries.ListAccounts(r.Context(), ledgerID)
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+
+	cache.SetJSON(r.Context(), cacheKey, accounts, 3*time.Minute)
 	respondJSON(w, http.StatusOK, accounts)
 }
 
@@ -62,6 +75,8 @@ func (h *AccountHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 写操作后失效缓存
+	cache.InvalidateLedger(r.Context(), ledgerID)
 	respondJSON(w, http.StatusCreated, acc)
 }
 
@@ -99,6 +114,9 @@ func (h *AccountHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		respondError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+
+	// 写操作后失效缓存
+	cache.InvalidateLedger(r.Context(), ledgerID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -194,5 +212,8 @@ func (h *AccountHandler) AdjustBalance(w http.ResponseWriter, r *http.Request) {
 		respondError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+
+	// 写操作后失效缓存
+	cache.InvalidateLedger(r.Context(), ledgerID)
 	w.WriteHeader(http.StatusNoContent)
 }

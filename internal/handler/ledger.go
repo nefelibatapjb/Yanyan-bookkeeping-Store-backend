@@ -10,11 +10,14 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/hibiken/asynq"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nefelibatapjb/bookkeeping-backend/internal/db"
 	"github.com/nefelibatapjb/bookkeeping-backend/internal/middleware"
+	"github.com/nefelibatapjb/bookkeeping-backend/internal/pkg/queue"
 	"github.com/nefelibatapjb/bookkeeping-backend/internal/service"
+	"github.com/nefelibatapjb/bookkeeping-backend/internal/tasks"
 )
 
 type LedgerHandler struct {
@@ -142,10 +145,15 @@ func (h *LedgerHandler) InviteMember(w http.ResponseWriter, r *http.Request) {
 	// 3. 异步发邮件（测试模式若邮箱不匹配 Resend 账号会失败，但不阻塞接口）
 	ledger, _ := h.queries.GetLedgerByID(r.Context(), ledgerID)
 	inviter, _ := h.queries.GetUserByID(r.Context(), userID)
-	if h.mail != nil {
-		go func() {
-			_ = h.mail.SendInvitationEmail(req.Email, ledger.Name, inviter.Nickname, token)
-		}()
+
+	task, err := tasks.NewInviteEmailTask(tasks.InviteEmailPayload{
+		To:          req.Email,
+		LedgerName:  ledger.Name,
+		InviterName: inviter.Nickname,
+		Token:       token,
+	})
+	if err == nil {
+		_ = queue.Enqueue(task, asynq.MaxRetry(3))
 	}
 
 	respondJSON(w, http.StatusCreated, inv)

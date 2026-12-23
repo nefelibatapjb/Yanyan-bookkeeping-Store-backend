@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/nefelibatapjb/bookkeeping-backend/internal/db"
+	"github.com/nefelibatapjb/bookkeeping-backend/internal/pkg/cache"
 )
 
 type TransactionService struct {
@@ -131,6 +132,9 @@ func (s *TransactionService) Create(ctx context.Context, userID, ledgerID int64,
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
+
+	// 写操作后失效缓存
+	cache.InvalidateLedger(ctx, ledgerID)
 	return &t, nil
 }
 
@@ -190,7 +194,13 @@ func (s *TransactionService) Update(ctx context.Context, userID, ledgerID int64,
 		_ = qtx.AddTransactionTag(ctx, db.AddTransactionTagParams{TransactionID: transactionID, TagID: tagID})
 	}
 
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+
+	// 写操作后失效缓存
+	cache.InvalidateLedger(ctx, ledgerID)
+	return nil
 }
 
 // Delete 需要传入 ledgerID 补全：软删除并退还余额
@@ -229,5 +239,11 @@ func (s *TransactionService) Delete(ctx context.Context, userID, ledgerID int64,
 		return err
 	}
 
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+
+	// 写操作后失效缓存
+	cache.InvalidateLedger(ctx, ledgerID)
+	return nil
 }

@@ -164,8 +164,16 @@ func MetricsHandler(token string) http.Handler {
 		if got == "" {
 			got = r.URL.Query().Get("token")
 		}
+		// 也兼容 Grafana 的 Bearer Token 认证
+		if got == "" {
+			auth := r.Header.Get("Authorization")
+			if strings.HasPrefix(auth, "Bearer ") {
+				got = strings.TrimPrefix(auth, "Bearer ")
+			}
+		}
 		if subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
-			http.Error(w, "forbidden", http.StatusForbidden)
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
 		h.ServeHTTP(w, r)
